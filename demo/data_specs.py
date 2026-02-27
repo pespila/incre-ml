@@ -45,11 +45,13 @@ SCENARIO_FIELD_SPECS: dict[str, dict[str, dict[str, Any]]] = {
         "lactate": {"label": "Lactate", "unit": "mmol/L", "kind": "unit"},
     },
     "hr": {
-        "risk_score": {"label": "Risk score", "kind": "pct"},
-        "confidence": {"label": "Confidence", "kind": "pct"},
-        "absence_hours": {"label": "Absence hours", "unit": "h", "kind": "unit"},
-        "overtime_hours": {"label": "Overtime", "unit": "h", "kind": "unit"},
-        "workload_index": {"label": "Workload index", "kind": "float"},
+        "y": {"label": "Request rate", "unit": "req/min", "kind": "unit"},
+        "pred": {"label": "Forecast rate", "unit": "req/min", "kind": "unit"},
+        "anomaly_score": {"label": "Security anomaly", "kind": "float"},
+        "auth_failures": {"label": "Auth failures", "unit": "count", "kind": "unit"},
+        "bytes_out_mb": {"label": "Data egress", "unit": "MB", "kind": "unit"},
+        "latency_p95_ms": {"label": "p95 latency", "unit": "ms", "kind": "unit"},
+        "error_rate": {"label": "Error rate", "kind": "pct"},
     },
     "energy": {
         "y": {"label": "Indoor temp", "unit": "°C", "kind": "unit"},
@@ -69,8 +71,11 @@ SCENARIO_FIELD_SPECS: dict[str, dict[str, dict[str, Any]]] = {
     "automotive": {
         "speed_kmh": {"label": "Speed", "unit": "km/h", "kind": "unit"},
         "headway_s": {"label": "Headway", "unit": "s", "kind": "unit"},
-        "ttc_proxy": {"label": "TTC proxy", "unit": "s", "kind": "unit"},
-        "anomaly_score": {"label": "Risk anomaly", "kind": "float"},
+        "ttc_s": {"label": "Time-to-collision", "unit": "s", "kind": "unit"},
+        "acceleration_ms2": {"label": "Acceleration", "unit": "m/s²", "kind": "unit"},
+        "lane_change": {"label": "Lane change", "kind": "int"},
+        "road_condition": {"label": "Road condition", "kind": "int"},
+        "anomaly_score": {"label": "Safety anomaly", "kind": "float"},
     },
 }
 
@@ -92,16 +97,16 @@ SCENARIO_AXIS_TITLES: dict[str, dict[str, str]] = {
         "diag": "Diagnostics",
     },
     "automotive": {
-        "main": "Telemetry signal",
-        "diag": "Diagnostics",
+        "main": "Vehicle telemetry (speed km/h)",
+        "diag": "Safety indicators",
     },
     "clinical": {
         "main": "Risk / confidence",
         "diag": "Diagnostics",
     },
     "hr": {
-        "main": "Risk / confidence",
-        "diag": "Diagnostics",
+        "main": "API request rate (req/min)",
+        "diag": "Security indicators",
     },
 }
 

@@ -1,4 +1,4 @@
-"""Urban traffic flow stream generator."""
+"""Vehicle telemetry stream generator for connected vehicle safety scenario."""
 
 import math
 from typing import Any
@@ -6,58 +6,81 @@ from typing import Any
 from .base import BaseStreamGenerator
 
 
-class TrafficStreamGenerator(BaseStreamGenerator):
-    """Simulates urban traffic flow with rush-hour patterns.
+class VehicleTelemetryGenerator(BaseStreamGenerator):
+    """Simulates individual vehicle telemetry during a 20-minute highway drive.
 
-    Target: vehicles per hour at a sensor location.
-    Features: speed_kmh, occupancy, incidents, weather_factor, hour.
+    Target: speed_kmh (km/h, AR1=0.92 for sticky speed).
+    Features: headway_s, acceleration_ms2, ttc_s, lane_change, road_condition.
 
-    Concept drift: road construction slowing traffic from 55% onward.
-    Seasonality: 24-hour daily + 168-hour weekly (hourly resolution).
+    Concept drift: tailgating scenario at 55% — headway decreases, following
+    distance shrinks and relative approach speed increases.
+    Faults: emergency brake events (sudden acceleration ~-8 m/s², TTC < 0.8s).
+    Physics: TTC = headway / max(relative_speed, 0.1) — proper formula.
+    Granularity: 1-second resolution.
     """
 
     def __init__(
         self,
-        base_flow: float = 800.0,
+        base_speed: float = 100.0,
         seed: int = 42,
         **kwargs: Any,
     ) -> None:
-        super().__init__(seed=seed, ar1_coeff=0.75, **kwargs)
-        self.base_flow = float(base_flow)
+        super().__init__(seed=seed, ar1_coeff=0.92, noise_scale=0.02, **kwargs)
+        self.base_speed = float(base_speed)
+        self._road_condition: int = 0  # 0=dry, 1=wet, 2=ice
+        self._prev_accel: float = 0.0
 
     def _base_signal(self) -> float:
-        # Morning rush (hour 8), evening rush (hour 17)
+        # Speed with slow sinusoidal variation (highway cruise + deceleration zones)
         t = self._step
-        hour = t % 24
-        rush = 400.0 * math.exp(-0.5 * ((hour - 8) / 1.5) ** 2) + 300.0 * math.exp(
-            -0.5 * ((hour - 17) / 1.5) ** 2
-        )
-        weekly = self._seasonality([(168.0, 150.0)])
-        return self.base_flow + rush + weekly
+        speed_variation = 8.0 * math.sin(2 * math.pi * t / 300.0)
+        return self.base_speed + speed_variation
 
     def _feature_names(self) -> list[str]:
-        return ["speed_kmh", "occupancy", "incidents", "weather_factor"]
+        return [
+            "headway_s",
+            "acceleration_ms2",
+            "ttc_s",
+            "lane_change",
+            "road_condition",
+        ]
 
     def _secondary_features(self, target: float) -> dict[str, Any]:
-        t = self._step
-        hour = t % 24
-        # Higher flow → lower speed (fundamental diagram)
-        speed = max(
-            5.0,
-            80.0
-            - 0.06 * target * (1.0 + self._drift_factor() * 0.5)
-            + self._rng.gauss(0.0, 3.0),
-        )
-        occupancy = min(1.0, target / 2000.0 + self._rng.gauss(0.0, 0.02))
-        incidents = 1 if self._rng.random() < 0.03 + self._drift_factor() * 0.05 else 0
-        weather = max(0.0, 1.0 - self._rng.gauss(0.0, 0.1))
+        drift = self._drift_factor()
+
+        # Headway decreases during tailgating phase (drift)
+        base_headway = max(0.2, 2.0 - drift * 1.2 + self._rng.gauss(0.0, 0.12))
+        headway = round(float(base_headway), 2)
+
+        # Acceleration: AR(1) dynamics, physics bound ±10 m/s²
+        emergency_brake = self._rng.random() < (0.003 + drift * 0.02)
+        if emergency_brake:
+            new_accel = -8.0 + self._rng.gauss(0.0, 0.5)
+        else:
+            raw_accel = 0.85 * self._prev_accel + self._rng.gauss(0.0, 0.8)
+            new_accel = max(-10.0, min(10.0, raw_accel))
+        self._prev_accel = new_accel
+        accel = round(new_accel, 3)
+
+        # Relative speed (positive = approaching faster)
+        rel_speed = max(0.1, abs(accel) * 0.5 + drift * 3.0 + self._rng.gauss(0.0, 0.8))
+
+        # TTC = headway / max(relative_speed, 0.1) — physics formula
+        ttc = round(float(min(20.0, headway / max(rel_speed, 0.1))), 3)
+
+        # Lane change: Bernoulli(0.02) + burst during overtaking sequences
+        overtaking = drift > 0.3 and self._rng.random() < 0.08
+        lane_change = 1 if (self._rng.random() < 0.02 or overtaking) else 0
+
+        # Road condition state machine (changes slowly ~0.2% per step)
+        if self._rng.random() < 0.002:
+            choices = [0, 0, 0, 1, 2]  # weighted toward dry
+            self._road_condition = self._rng.choice(choices)
+
         return {
-            "speed_kmh": round(speed, 1),
-            "occupancy": round(occupancy, 3),
-            "incidents": incidents,
-            "weather_factor": round(weather, 3),
-            "hour": hour,
-            "hour_sin": math.sin(2 * math.pi * hour / 24.0),
-            "hour_cos": math.cos(2 * math.pi * hour / 24.0),
-            "day_of_week": (t // 24) % 7,
+            "headway_s": headway,
+            "acceleration_ms2": accel,
+            "ttc_s": ttc,
+            "lane_change": lane_change,
+            "road_condition": self._road_condition,
         }

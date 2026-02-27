@@ -16,15 +16,21 @@ from .clinical import ClinicalStreamGenerator
 from .demand import RegionalDemandStreamGenerator
 from .finance import RevenueAnomalyStreamGenerator
 from .manufacturing import ManufacturingStreamGenerator
-from .traffic import TrafficStreamGenerator
-from .workforce import WorkforceAbsenteeismStreamGenerator
+from .traffic import VehicleTelemetryGenerator
+from .workforce import CybersecurityStreamGenerator
+
+# Backward-compatible aliases
+TrafficStreamGenerator = VehicleTelemetryGenerator
+WorkforceAbsenteeismStreamGenerator = CybersecurityStreamGenerator
 
 __all__ = [
     "ManufacturingStreamGenerator",
     "ClinicalStreamGenerator",
     "RegionalDemandStreamGenerator",
-    "TrafficStreamGenerator",
+    "VehicleTelemetryGenerator",
+    "TrafficStreamGenerator",  # alias
     "BuildingThermalStreamGenerator",
     "RevenueAnomalyStreamGenerator",
-    "WorkforceAbsenteeismStreamGenerator",
+    "CybersecurityStreamGenerator",
+    "WorkforceAbsenteeismStreamGenerator",  # alias
 ]

@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 from collections.abc import Callable
@@ -150,6 +151,12 @@ try:
 except Exception as exc:
     _record_import_error("preprocessing", exc)
     SelectKBest = StandardScaler = None
+
+try:
+    from flow_ml.stats.running import RunningStatistics
+except Exception as exc:
+    _record_import_error("stats", exc)
+    RunningStatistics = None  # type: ignore[assignment,misc]
 
 
 IMPORT_HEALTH = {
@@ -375,7 +382,8 @@ def sane_metric_text(
 def scenario_template(sc: "Scenario") -> str:
     if sc.key == "supply_chain":
         return "federated"
-    if sc.task_type == "classification":
+    # hr is now cybersecurity (hybrid/forecasting), clinical remains classification
+    if sc.task_type == "classification" and sc.key != "hr":
         return "classification"
     return "forecast_anomaly"
 
@@ -509,16 +517,30 @@ def gen_supply(n: int) -> pd.DataFrame:
     promo_days = set(
         rng.choice(np.arange(10, n - 10), size=max(3, n // 40), replace=False).tolist()
     )
-    for ri, region in enumerate(["North", "South", "East"]):
-        base = 120 + 20 * ri
+    # Distinct regional profiles: North = high-promo/weekend, South = low-noise/stable,
+    # East = seasonal with annual pattern
+    region_profiles = {
+        "North": {"base": 600, "promo_mult": 2.0, "weekend_boost": 0.15, "noise": 8},
+        "South": {"base": 400, "promo_mult": 0.5, "weekend_boost": 0.0, "noise": 4},
+        "East":  {"base": 500, "promo_mult": 1.0, "weekend_boost": 0.08, "noise": 6},
+    }
+    for ri, (region, profile) in enumerate(region_profiles.items()):
+        base = float(profile["base"])
         dem = (
             base
-            + (15 + 3 * ri) * np.sin(np.arange(n) * 2 * np.pi / 7)
-            + rng.normal(0, 6, n)
+            + 60 * np.sin(np.arange(n) * 2 * np.pi / 7)  # weekly cycle
+            + rng.normal(0, float(profile["noise"]), n)
         )
-        dem[int(n * 0.45) : int(n * 0.5)] *= 0.75  # disruption
+        # Annual seasonality for East
+        if region == "East":
+            dem += 80 * np.sin(np.arange(n) * 2 * np.pi / 365)
+        # Weekend boost for North
+        dow = np.array([dates[i].dayofweek for i in range(n)])
+        weekend_mask = dow >= 5
+        dem += float(profile["weekend_boost"]) * base * weekend_mask
+        dem[int(n * 0.45) : int(n * 0.5)] *= 0.75  # supply disruption event
         for i in promo_days:
-            dem[i] *= 1.18 + 0.02 * ri
+            dem[i] *= float(profile["promo_mult"])
         for i, d in enumerate(dates):
             rows.append(
                 {
@@ -594,64 +616,98 @@ def gen_clinical(n: int) -> pd.DataFrame:
 
 
 def gen_auto(n: int) -> pd.DataFrame:
+    """Vehicle telemetry: 1-second highway drive with tailgating drift at 55%."""
     rng = np.random.default_rng(11)
-    ts = pd.date_range("2024-01-01", periods=n, freq="min")
-    speed = 90 + 14 * np.sin(np.arange(n) * 2 * np.pi / 60) + rng.normal(0, 3.0, n)
-    headway = 2.2 + 0.45 * rng.normal(size=n)
-    rel_speed = rng.normal(0, 2.2, n)
-    lane_change = (rng.random(n) < 0.03).astype(int)
-    cong = slice(int(n * 0.5), int(n * 0.65))
-    speed[cong] -= 35
-    headway[cong] -= 0.8
-    rel_speed[cong] += 4
-    glitch = rng.choice(np.arange(20, n - 20), size=max(2, n // 150), replace=False)
-    speed[glitch] += 80
-    ttc = np.clip(headway / np.maximum(np.abs(rel_speed) + 0.2, 0.2), 0, 20)
+    ts = pd.date_range("2024-01-01", periods=n, freq="s")
+    t = np.arange(n)
+    # Speed: AR1-like sticky cruise at 100 km/h with sinusoidal variation
+    speed_base = 100 + 8 * np.sin(t * 2 * np.pi / 300) + rng.normal(0, 2.0, n)
+    # Drift: tailgating phase at 55% — headway shrinks
+    d0 = int(n * 0.55)
+    drift_ramp = np.zeros(n)
+    if d0 < n:
+        drift_ramp[d0:] = np.linspace(0, 1, n - d0)
+    # Headway decreases in tailgating phase
+    headway = np.clip(2.0 - drift_ramp * 1.2 + rng.normal(0, 0.12, n), 0.2, 8.0)
+    # Acceleration: AR1 bounded by ±10 m/s²
+    accel = np.zeros(n)
+    for i in range(1, n):
+        raw = 0.85 * accel[i - 1] + rng.normal(0, 0.8)
+        accel[i] = float(np.clip(raw, -10.0, 10.0))
+    # Emergency brakes: ~0.5% base + more during tailgating
+    brake_prob = 0.005 + drift_ramp * 0.02
+    brake_idx = rng.random(n) < brake_prob
+    accel[brake_idx] = rng.uniform(-9.5, -7.0, size=brake_idx.sum())
+    # Relative speed (approaching) — increases during tailgating
+    rel_speed = np.maximum(0.1, np.abs(accel) * 0.5 + drift_ramp * 3.0 + rng.normal(0, 0.8, n))
+    # TTC physics formula
+    ttc_s = np.clip(headway / np.maximum(rel_speed, 0.1), 0, 20)
+    # Lane changes: more frequent during overtaking in drift phase
+    lane_change_prob = 0.02 + drift_ramp * 0.06
+    lane_change = (rng.random(n) < lane_change_prob).astype(int)
+    # Road condition (slowly changing: 0=dry, 1=wet, 2=ice)
+    road_cond = np.zeros(n, dtype=int)
+    rc = 0
+    for i in range(n):
+        if rng.random() < 0.002:
+            rc = int(rng.choice([0, 0, 0, 1, 2]))
+        road_cond[i] = rc
     return pd.DataFrame(
         {
             "timestamp": ts,
-            "speed_kmh": np.clip(speed, 0, None),
-            "headway_s": np.clip(headway, 0.2, None),
-            "rel_speed": rel_speed,
+            "speed_kmh": np.clip(speed_base, 0, 220),
+            "headway_s": headway,
+            "acceleration_ms2": np.clip(accel, -10.0, 10.0),
+            "ttc_s": ttc_s,
             "lane_change": lane_change,
-            "ttc_proxy": ttc,
+            "road_condition": road_cond,
         }
     )
 
 
 def gen_hr(n: int) -> pd.DataFrame:
+    """API security monitoring: per-minute telemetry with credential stuffing attack at 55%."""
     rng = np.random.default_rng(12)
-    dates = pd.date_range("2024-01-01", periods=n, freq="D")
-    workload = (
-        0.75 + 0.15 * np.sin(np.arange(n) * 2 * np.pi / 30) + rng.normal(0, 0.05, n)
+    ts = pd.date_range("2024-01-01", periods=n, freq="min")
+    t = np.arange(n)
+    # Drift: attack starts at 55%
+    d0 = int(n * 0.55)
+    drift_ramp = np.zeros(n)
+    if d0 < n:
+        drift_ramp[d0:] = np.linspace(0, 1, n - d0)
+    # Request rate: 24h business hours + weekly seasonality
+    request_rate = np.maximum(
+        50.0,
+        1000.0
+        + 300.0 * np.sin(t * 2 * np.pi / 1440.0)
+        + 100.0 * np.sin(t * 2 * np.pi / 10080.0)
+        + rng.normal(0, 40, n),
     )
-    workload[int(n * 0.6) :] += 0.08
-    overtime = np.clip(4 + 5 * workload + rng.normal(0, 1.2, n), 0, 16)
-    tenure = rng.integers(1, 15, n)
-    commute = np.clip(rng.normal(18, 8, n), 1, 60)
-    prior = np.clip(rng.normal(3, 2, n), 0, 20)
-    winter = np.isin(dates.month.values, [11, 12, 1]).astype(int)
-    absence = np.clip(
-        2
-        + 3 * winter
-        + 0.35 * overtime
-        + 0.12 * commute
-        + 0.18 * prior
-        + rng.normal(0, 2.0, n),
-        0,
-        40,
+    # p95 latency: rises during attack
+    latency = np.maximum(10.0, 45.0 + drift_ramp * 80.0 + rng.normal(0, 5.0, n))
+    # Error rate: rises during attack
+    error_rate = np.clip(0.005 + drift_ramp * 0.08 + rng.normal(0, 0.003, n), 0, 1)
+    # Auth failures: base Poisson + bursts
+    brute_force_prob = 0.03 + drift_ramp * 0.15
+    brute_force_mask = rng.random(n) < brute_force_prob
+    base_auth = 2.0 + drift_ramp * 20.0
+    auth_noise = rng.normal(0, 1.5, n)
+    auth_burst = rng.normal(30, 5, n) + drift_ramp * 20
+    auth_failures = np.where(
+        brute_force_mask,
+        np.maximum(0, auth_burst).astype(int),
+        np.maximum(0, base_auth + auth_noise).astype(int),
     )
-    prolonged = (absence >= 12).astype(int)
+    # Data egress: spikes during exfiltration
+    bytes_out = np.maximum(0.0, 10.0 + drift_ramp * 50.0 + rng.normal(0, 2.0, n))
     return pd.DataFrame(
         {
-            "date": dates,
-            "workload_index": workload,
-            "overtime_hours": overtime,
-            "tenure_years": tenure,
-            "commute_km": commute,
-            "prior_absence_hours": prior,
-            "absence_hours": absence,
-            "prolonged_absence": prolonged,
+            "timestamp": ts,
+            "request_rate": request_rate,
+            "latency_p95_ms": latency,
+            "error_rate": error_rate,
+            "auth_failures": auth_failures.astype(int),
+            "bytes_out_mb": bytes_out,
         }
     )
 
@@ -714,7 +770,7 @@ def build_forecaster(
 
 
 def build_mfg_models(use_physics: bool) -> dict[str, Any]:
-    models = {"pipe": None, "anomaly": None}
+    models: dict[str, Any] = {"pipe": None, "anomaly": None, "feat_stats": {}}
     if (
         Pipeline
         and StandardScaler
@@ -782,11 +838,18 @@ def build_clin_models(_: bool) -> dict[str, Any]:
 
 
 def build_auto_models(use_physics: bool) -> dict[str, Any]:
-    return {"forecast": build_forecaster(use_physics, 60, False)}
+    return {
+        "forecast": build_forecaster(use_physics, 60, False),
+        "feat_stats": {},
+    }
 
 
 def build_hr_models(_: bool) -> dict[str, Any]:
-    return build_clin_models(False)
+    """Cybersecurity scenario: HoltWinters for request_rate + running stats for anomaly detection."""
+    return {
+        "forecast": build_forecaster(False, 1440, False),  # 24h period in minutes
+        "feat_stats": {},
+    }
 
 
 def build_energy_models(use_physics: bool) -> dict[str, Any]:
@@ -804,7 +867,7 @@ def build_energy_models(use_physics: bool) -> dict[str, Any]:
             )
         except Exception:
             anom = None
-    return {"forecast": build_forecaster(use_physics, 24 * 6, True), "anomaly": anom}
+    return {"forecast": build_forecaster(use_physics, 24 * 6, True), "anomaly": anom, "feat_stats": {}}
 
 
 # ============================================================
@@ -822,7 +885,6 @@ def step_mfg(
     }
     y = float(r["temperature"])
     pred, sigma, violation = np.nan, np.nan, 0.0
-    expl = {}
     warnings: list[str] = []
 
     pipe = models.get("pipe")
@@ -844,22 +906,44 @@ def step_mfg(
                 except Exception:
                     pass
             pipe.learn_one(x, y)
-            try:
-                expl = pipe.explain_one(x) or {}
-            except Exception:
-                expl = {}
         except Exception:
             warnings.append(
                 "Manufacturing forecast pipeline path failed; using fallback/partial outputs."
             )
 
     anomaly = np.nan
+    detector_scores: dict[str, float] = {}
     if models.get("anomaly") is not None:
         try:
             anomaly = float(models["anomaly"].score_one(x))
+            if hasattr(models["anomaly"], "get_contributions"):
+                detector_scores = {
+                    k: float(v)
+                    for k, v in models["anomaly"].get_contributions(x).items()
+                }
             models["anomaly"].learn_one(x)
         except Exception:
             warnings.append("Manufacturing anomaly ensemble failed on current step.")
+
+    # Per-feature z-scores (normalized to [0,1])
+    feat_z: dict[str, float] = {}
+    feat_stats: dict[str, Any] = models.setdefault("feat_stats", {})
+    for feat, val in x.items():
+        try:
+            fval = float(val)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(fval):
+            continue
+        if RunningStatistics is not None:
+            stats = feat_stats.setdefault(feat, RunningStatistics())
+            z = abs(fval - stats.mean) / (stats.std_dev + 1e-9)
+            feat_z[feat] = min(1.0, z / 5.0)
+            stats.update(fval)
+
+    expl: dict[str, Any] = {}
+    if feat_z or detector_scores:
+        expl = {"feat_z": feat_z, "detector_scores": detector_scores}
 
     defect_prob = clip01(
         0.08
@@ -1107,9 +1191,9 @@ def step_auto(
     x = {
         "speed_kmh": float(r["speed_kmh"]),
         "headway_s": float(r["headway_s"]),
-        "rel_speed": float(r["rel_speed"]),
+        "acceleration_ms2": float(r["acceleration_ms2"]),
+        "ttc_s": float(r["ttc_s"]),
         "lane_change": float(r["lane_change"]),
-        "ttc_proxy": float(r["ttc_proxy"]),
     }
     y = x["speed_kmh"]
     pred, sigma = np.nan, np.nan
@@ -1130,19 +1214,59 @@ def step_auto(
             f.learn_one(x, y)
         except Exception:
             warnings.append(
-                "Automotive forecaster failed on current step; continuing with heuristic risk."
+                "Vehicle telemetry forecaster failed on current step; using heuristic risk."
             )
-    anomaly = clip01(
-        (max(0, 1.0 - x["ttc_proxy"]))
-        + (max(0, abs(x["rel_speed"]) - 8) / 10)
-        + (1.0 if x["lane_change"] and x["ttc_proxy"] < 1.5 else 0.0)
-    )
-    expl = {
-        "ttc_proxy": (20 - x["ttc_proxy"]) / 5,
-        "rel_speed": abs(x["rel_speed"]) / 3,
-        "headway_s": (3 - min(x["headway_s"], 3)) / 1.4,
-        "lane_change": x["lane_change"] * 2,
+
+    # Physics: |acceleration| > 10 m/s² is beyond tire adhesion limit
+    if abs(x["acceleration_ms2"]) > 10.0:
+        violation = abs(x["acceleration_ms2"]) - 10.0
+
+    # TTC-based safety anomaly: CRITICAL < 1.5s, WARNING < 2.0s
+    ttc = x["ttc_s"]
+    if ttc < 1.5:
+        anomaly_base = 1.0
+    elif ttc < 2.0:
+        anomaly_base = 0.7 + (2.0 - ttc) / 0.5 * 0.3
+    else:
+        anomaly_base = max(0.0, (3.0 - ttc) / 1.0) * 0.3
+    # Extra anomaly for emergency braking + lane change combo
+    if x["lane_change"] and ttc < 2.0:
+        anomaly_base = min(1.0, anomaly_base + 0.3)
+    anomaly = clip01(anomaly_base)
+
+    # Per-feature z-scores for explainability
+    auto_feat_z: dict[str, float] = {}
+    auto_feat_stats: dict[str, Any] = models.setdefault("feat_stats", {})
+    for feat, val in x.items():
+        try:
+            fval = float(val)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(fval):
+            continue
+        if RunningStatistics is not None:
+            stats = auto_feat_stats.setdefault(feat, RunningStatistics())
+            z = abs(fval - stats.mean) / (stats.std_dev + 1e-9)
+            auto_feat_z[feat] = min(1.0, z / 5.0)
+            stats.update(fval)
+
+    # Detector scores: TTC criticality and acceleration severity
+    auto_detector_scores = {
+        "ttc_criticality": clip01((3.0 - ttc) / 3.0) if ttc < 3.0 else 0.0,
+        "accel_severity": clip01(abs(x["acceleration_ms2"]) / 10.0),
+        "headway_risk": clip01((2.5 - x["headway_s"]) / 2.5) if x["headway_s"] < 2.5 else 0.0,
     }
+    expl: dict[str, Any] = {}
+    if auto_feat_z:
+        expl = {"feat_z": auto_feat_z, "detector_scores": auto_detector_scores}
+    else:
+        expl = {
+            "ttc_s": (20 - ttc) / 5,
+            "headway_s": (3 - min(x["headway_s"], 3)) / 1.4,
+            "acceleration_ms2": abs(x["acceleration_ms2"]) / 3,
+            "lane_change": x["lane_change"] * 2,
+        }
+
     rec = {
         "ts": pd.to_datetime(r["timestamp"]),
         "y": y,
@@ -1158,69 +1282,113 @@ def step_auto(
         "anomaly_score": anomaly,
         "speed_kmh": x["speed_kmh"],
         "headway_s": x["headway_s"],
-        "ttc_proxy": x["ttc_proxy"],
+        "ttc_s": x["ttc_s"],
+        "acceleration_ms2": x["acceleration_ms2"],
     }
-    if anomaly > 0.8:
-        rec["event"] = "Unsafe traffic pattern candidate"
+    if violation > 0.5:
+        rec["event"] = "Physics bound exceeded: acceleration > 10 m/s²"
+    elif anomaly >= 1.0:
+        rec["event"] = "CRITICAL: TTC < 1.5s — collision risk"
+    elif anomaly > 0.6:
+        rec["event"] = "WARNING: TTC < 2.0s — following too close"
     return {"record": rec, "explain": expl, "warnings": warnings}
 
 
 def step_hr(
     df: pd.DataFrame, idx: int, models: dict[str, Any], opts: dict[str, Any]
 ) -> dict[str, Any]:
+    """Cybersecurity log anomaly: API gateway request_rate forecasting + auth/egress anomaly."""
     r = df.iloc[idx]
-    ts = pd.to_datetime(r["date"])
+    ts = pd.to_datetime(r["timestamp"])
     x = {
-        "workload_index": float(r["workload_index"]),
-        "overtime_hours": float(r["overtime_hours"]),
-        "tenure_years": float(r["tenure_years"]),
-        "commute_km": float(r["commute_km"]),
-        "prior_absence_hours": float(r["prior_absence_hours"]),
+        "request_rate": float(r["request_rate"]),
+        "latency_p95_ms": float(r["latency_p95_ms"]),
+        "error_rate": float(r["error_rate"]),
+        "auth_failures": float(r["auth_failures"]),
+        "bytes_out_mb": float(r["bytes_out_mb"]),
         **make_time_features(ts),
     }
-    y = int(r["prolonged_absence"])
-    pred, conf = None, np.nan
-    clf = models.get("clf")
-    expl = {}
+    y = x["request_rate"]
+    pred, sigma = np.nan, np.nan
     warnings: list[str] = []
-    if clf is not None:
+
+    f = models.get("forecast")
+    if f is not None:
         try:
-            pred = clf.predict_one(x)
-            p = clf.predict_proba_one(x) or {}
-            if p:
-                conf = float(max(p.values()))
-            expl = clf.explain_one(x) or {}
-            clf.learn_one(x, y)
+            if hasattr(f, "predict_with_uncertainty"):
+                pred, sigma = f.predict_with_uncertainty(x)
+            else:
+                pred = f.predict_one(x)
+                sigma = 0.0
+            f.learn_one(x, y)
         except Exception:
             warnings.append(
-                "HR classifier path failed; using heuristic risk/explainability."
+                "Cybersecurity forecaster failed on current step; using heuristic anomaly only."
             )
-    if not expl:
-        expl = {
-            "overtime_hours": x["overtime_hours"] / 4,
-            "prior_absence_hours": x["prior_absence_hours"] / 5,
-            "commute_km": x["commute_km"] / 15,
-            "workload_index": x["workload_index"] * 2,
-        }
-    risk = clip01(
-        0.08
-        + 0.04 * x["overtime_hours"]
-        + 0.02 * x["commute_km"]
-        + 0.03 * x["prior_absence_hours"]
-        + 0.3 * max(0, x["workload_index"] - 0.9)
-    )
+
+    # Anomaly: auth_failures > 3σ OR bytes_out_mb > 2σ (security thresholds)
+    cyber_feat_stats: dict[str, Any] = models.setdefault("feat_stats", {})
+    cyber_feat_z: dict[str, float] = {}
+    for feat, val in x.items():
+        try:
+            fval = float(val)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(fval):
+            continue
+        if RunningStatistics is not None:
+            stats = cyber_feat_stats.setdefault(feat, RunningStatistics())
+            z = abs(fval - stats.mean) / (stats.std_dev + 1e-9)
+            cyber_feat_z[feat] = min(1.0, z / 5.0)
+            stats.update(fval)
+
+    # Auth and egress anomaly signals with different thresholds
+    auth_z = 0.0
+    egress_z = 0.0
+    if RunningStatistics is not None:
+        auth_stats = cyber_feat_stats.get("auth_failures")
+        if auth_stats and auth_stats.n > 10:
+            auth_z = abs(x["auth_failures"] - auth_stats.mean) / (auth_stats.std_dev + 1e-9)
+        egress_stats = cyber_feat_stats.get("bytes_out_mb")
+        if egress_stats and egress_stats.n > 10:
+            egress_z = abs(x["bytes_out_mb"] - egress_stats.mean) / (egress_stats.std_dev + 1e-9)
+
+    anomaly = clip01(max(auth_z / 3.0, egress_z / 2.0))
+
+    cyber_detector_scores = {
+        "auth_failures": clip01(auth_z / 3.0),
+        "data_egress": clip01(egress_z / 2.0),
+        "error_rate": clip01(x["error_rate"] * 10),
+        "latency": clip01((x["latency_p95_ms"] - 45) / 100) if x["latency_p95_ms"] > 45 else 0.0,
+    }
+    expl: dict[str, Any] = {}
+    if cyber_feat_z:
+        expl = {"feat_z": cyber_feat_z, "detector_scores": cyber_detector_scores}
+
     rec = {
         "ts": ts,
         "y": y,
-        "pred_class": int(pred) if pred is not None else None,
-        "confidence": conf,
-        "risk_score": risk,
-        "absence_hours": float(r["absence_hours"]),
-        "overtime_hours": x["overtime_hours"],
-        "workload_index": x["workload_index"],
+        "pred": pred,
+        "upper": pred + 2 * (0 if pd.isna(sigma) else sigma)
+        if pd.notna(pred)
+        else np.nan,
+        "lower": pred - 2 * (0 if pd.isna(sigma) else sigma)
+        if pd.notna(pred)
+        else np.nan,
+        "sigma": sigma,
+        "anomaly_score": anomaly,
+        "auth_failures": x["auth_failures"],
+        "bytes_out_mb": x["bytes_out_mb"],
+        "latency_p95_ms": x["latency_p95_ms"],
+        "error_rate": x["error_rate"],
+        "request_rate": x["request_rate"],
     }
-    if risk > 0.75:
-        rec["event"] = "Elevated prolonged absence risk"
+    if auth_z > 3.0:
+        rec["event"] = "ALERT: Auth failure spike — possible brute force attack"
+    elif egress_z > 2.0:
+        rec["event"] = "ALERT: Unusual data egress — possible exfiltration"
+    elif anomaly > 0.6:
+        rec["event"] = "WARNING: Security anomaly detected"
     return {"record": rec, "explain": expl, "warnings": warnings}
 
 
@@ -1260,18 +1428,45 @@ def step_energy(
                 "Energy forecaster path failed on current step; continuing with heuristic indicators."
             )
     anomaly = np.nan
+    energy_detector_scores: dict[str, float] = {}
     if models.get("anomaly") is not None:
         try:
             anomaly = float(models["anomaly"].score_one(x))
+            if hasattr(models["anomaly"], "get_contributions"):
+                energy_detector_scores = {
+                    k: float(v)
+                    for k, v in models["anomaly"].get_contributions(x).items()
+                }
             models["anomaly"].learn_one(x)
         except Exception:
             warnings.append("Energy anomaly ensemble failed on current step.")
-    expl = {
-        "outdoor_temp": abs(x["outdoor_temp"] - 15) / 5,
-        "hvac_signal": abs(x["hvac_signal"]) * 2,
-        "occupancy_flag": x["occupancy_flag"] * 1.5,
-        "power_kw": abs(x["power_kw"] - 30) / 3,
-    }
+
+    # Per-feature z-scores for energy signals
+    energy_feat_z: dict[str, float] = {}
+    energy_feat_stats: dict[str, Any] = models.setdefault("feat_stats", {})
+    for feat, val in x.items():
+        try:
+            fval = float(val)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(fval):
+            continue
+        if RunningStatistics is not None:
+            stats = energy_feat_stats.setdefault(feat, RunningStatistics())
+            z = abs(fval - stats.mean) / (stats.std_dev + 1e-9)
+            energy_feat_z[feat] = min(1.0, z / 5.0)
+            stats.update(fval)
+
+    expl: dict[str, Any] = {}
+    if energy_feat_z or energy_detector_scores:
+        expl = {"feat_z": energy_feat_z, "detector_scores": energy_detector_scores}
+    else:
+        expl = {
+            "outdoor_temp": abs(x["outdoor_temp"] - 15) / 5,
+            "hvac_signal": abs(x["hvac_signal"]) * 2,
+            "occupancy_flag": x["occupancy_flag"] * 1.5,
+            "power_kw": abs(x["power_kw"] - 30) / 3,
+        }
     rec = {
         "ts": ts,
         "y": y,
@@ -1440,20 +1635,21 @@ def scenarios() -> dict[str, Scenario]:
         ),
         "automotive": Scenario(
             key="automotive",
-            title="Traffic Risk & Telemetry Anomaly Detection",
+            title="Connected Vehicle Safety Monitoring",
             icon="🚗",
-            domain="Automotive / Mobility",
+            domain="Automotive / Connected Vehicles",
             task_type="hybrid",
-            problem="Traffic regimes change quickly and telemetry glitches can produce impossible jumps. Risk detection must separate unsafe behavior from bad sensor data.",
-            why_matters="Combining anomaly scoring with physics-aware checks improves operational confidence and reduces false escalations.",
-            dataset_label="NGSIM-style trajectory-derived stream (hooks)",
-            dataset_notes="Drop ./data/automotive_traffic_risk.csv. Fallback includes congestion windows and telemetry glitches.",
+            problem="Individual vehicle telemetry streams arrive at 1Hz during highway driving. Tailgating, sudden braking, and icy roads create collision-risk patterns that must be detected before incidents occur.",
+            why_matters="Real-time TTC monitoring with physics constraints enables ADAS systems and fleet managers to distinguish genuine safety events from sensor artifacts.",
+            dataset_label="Vehicle telemetry stream (1s resolution, hooks)",
+            dataset_notes="Drop ./data/vehicle_telemetry.csv with [timestamp,speed_kmh,headway_s,acceleration_ms2,ttc_s,lane_change,road_condition]. Fallback simulates a 20-min highway drive with tailgating drift.",
             input_columns=[
                 "speed_kmh",
                 "headway_s",
-                "rel_speed",
+                "acceleration_ms2",
+                "ttc_s",
                 "lane_change",
-                "ttc_proxy",
+                "road_condition",
             ],
             target_column=None,
             time_column="timestamp",
@@ -1464,48 +1660,50 @@ def scenarios() -> dict[str, Scenario]:
                 "Explainability",
             ],
             feature_story=[
-                "TTC proxy + relative speed drive risk",
-                "Lane changes matter under low headway",
-                "Physics checks suppress telemetry glitches",
+                "TTC < 1.5s signals critical collision risk",
+                "Acceleration > 10 m/s² violates tire adhesion physics",
+                "Headway + lane change combo is highest-risk event",
             ],
             bva=BVAConfig(60, 9000, 450, 15000, 0.20, 0.64, 0.57),
             loader=lambda n: local_or_fallback(
-                "data/automotive_traffic_risk.csv", gen_auto, n
+                "data/vehicle_telemetry.csv", gen_auto, n
             ),
             model_builder=build_auto_models,
             step_fn=step_auto,
         ),
         "hr": Scenario(
             key="hr",
-            title="Workforce Absenteeism Early-Risk Monitoring",
-            icon="👥",
-            domain="Human Resources",
-            task_type="classification",
-            problem="Absenteeism shifts with seasonality, workload, and policy changes. Static annual models are hard to trust and quickly stale.",
-            why_matters="Operations and HR can plan staffing earlier, reduce overtime/agency spend, and prioritize support interventions with transparent signals.",
-            dataset_label="Absenteeism-at-work style stream (hooks)",
-            dataset_notes="Drop ./data/hr_absenteeism.csv. Fallback includes seasonality and workload drift.",
+            title="API Security Monitoring — Log Anomaly",
+            icon="🔒",
+            domain="Cybersecurity / API Security",
+            task_type="hybrid",
+            problem="API gateways generate per-minute telemetry 24/7. Credential stuffing attacks, brute force, and data exfiltration create subtle multi-signal anomalies that static thresholds miss.",
+            why_matters="Online anomaly detection on request_rate + auth_failures + bytes_out_mb detects attack patterns 10-20 minutes earlier than batch SIEM rules.",
+            dataset_label="API gateway telemetry stream (1-min resolution, hooks)",
+            dataset_notes="Drop ./data/api_security_monitoring.csv with [timestamp,request_rate,latency_p95_ms,error_rate,auth_failures,bytes_out_mb]. Fallback simulates credential stuffing attack at 55%.",
             input_columns=[
-                "workload_index",
-                "overtime_hours",
-                "tenure_years",
-                "commute_km",
-                "prior_absence_hours",
+                "request_rate",
+                "latency_p95_ms",
+                "error_rate",
+                "auth_failures",
+                "bytes_out_mb",
             ],
-            target_column="prolonged_absence",
-            time_column="date",
+            target_column="request_rate",
+            time_column="timestamp",
             capabilities=[
-                "Online classification",
+                "Streaming forecasting",
+                "Predictive anomaly detection",
                 "Explainability",
-                "Risk scoring",
+                "Uncertainty bands",
                 "Drift realism",
             ],
             feature_story=[
-                "Overtime + prior absence are strong signals",
-                "Workload and commute add intervention context",
+                "auth_failures > 3σ signals brute force / credential stuffing",
+                "bytes_out_mb spike after auth anomaly = exfiltration pattern",
+                "Seasonal normalization prevents false alarms during business-hour peaks",
             ],
             bva=BVAConfig(90, 2200, 140, 3800, 0.24, 0.62, 0.54),
-            loader=lambda n: local_or_fallback("data/hr_absenteeism.csv", gen_hr, n),
+            loader=lambda n: local_or_fallback("data/api_security_monitoring.csv", gen_hr, n),
             model_builder=build_hr_models,
             step_fn=step_hr,
         ),
@@ -1551,6 +1749,19 @@ def scenarios() -> dict[str, Scenario]:
 # ============================================================
 # Runtime state + processing
 # ============================================================
+def _warmup_supply(
+    sc: "Scenario", df: pd.DataFrame, models: dict[str, Any], n_steps: int = 30
+) -> None:
+    """Pre-train federated models on the first n_steps rows (silent, no history appended)."""
+    warmup_opts = {"sync_interval": 14}
+    try:
+        dlist = sorted(pd.to_datetime(df["date"]).unique())
+        for wi in range(min(n_steps, len(dlist))):
+            sc.step_fn(df, wi, models, warmup_opts)
+    except Exception:
+        pass  # warmup failures are non-fatal
+
+
 def init_runtime(sc: Scenario, use_physics: bool, replay_rows: int) -> None:
     base = f"rt__{sc.key}"
     if st.session_state.get(f"{base}__inited", False):
@@ -1582,6 +1793,12 @@ def init_runtime(sc: Scenario, use_physics: bool, replay_rows: int) -> None:
     st.session_state[f"{base}__explain"] = {}
     st.session_state[f"{base}__drift"] = 0.0
     st.session_state[f"{base}__inited"] = True
+
+    # Silent warmup for federated scenario: pre-train models on first 30 steps
+    # so local/global predictions diverge visibly from step 1.
+    if sc.key == "supply_chain":
+        _warmup_supply(sc, st.session_state[f"{base}__df"], st.session_state[f"{base}__models"])
+
     add_timeline(sc.key, "Scenario initialized")
 
 
@@ -1664,8 +1881,8 @@ def scenario_guided_steps(sc_key: str) -> int:
         "supply_chain": 20,
         "sales": 28,
         "clinical": 24,
-        "automotive": 30,
-        "hr": 18,
+        "automotive": 60,   # 1Hz data — need more steps to see tailgating drift
+        "hr": 120,          # 1-min data — need ~2h window to see attack patterns
         "energy": 36,
     }.get(sc_key, 20)
 
@@ -2357,15 +2574,31 @@ def render_charts(sc: Scenario, chart_window: int) -> None:
                     st.caption(
                         "Explanations may be heuristic when real model components are unavailable."
                     )
-                if expl:
+                if not expl:
+                    st.caption(
+                        "Explanations appear after enough learning or via fallback logic."
+                    )
+                elif "feat_z" in expl or "detector_scores" in expl:
+                    # Two-section layout: detector scores + per-feature z-scores
+                    det = expl.get("detector_scores", {})
+                    fz = expl.get("feat_z", {})
+                    if det:
+                        st.caption("Anomaly detectors fired")
+                        det_df = pd.DataFrame(
+                            det.items(), columns=["detector", "score"]
+                        ).sort_values("score", ascending=False)
+                        render_bar_chart_card(det_df, "detector", "score", height=140)
+                    if fz:
+                        st.caption("Signal deviation from normal (z-score normalized)")
+                        fz_df = pd.DataFrame(
+                            fz.items(), columns=["feature", "z_norm"]
+                        ).sort_values("z_norm", ascending=False)
+                        render_bar_chart_card(fz_df, "feature", "z_norm", height=140)
+                else:
                     edf = pd.DataFrame(
                         expl.items(), columns=["feature", "importance"]
                     ).sort_values("importance", ascending=False)
                     render_bar_chart_card(edf, "feature", "importance", height=250)
-                else:
-                    st.caption(
-                        "Explanations appear after enough learning or via fallback logic."
-                    )
         with st.container(border=True):
             title = "Latest input / output snapshot"
             if template == "federated":
@@ -2664,16 +2897,102 @@ def render_exec_summary(sc: Scenario) -> None:
         )
 
 
-def render_operate_tab(sc: Scenario, opts: dict[str, Any]) -> None:
-    _render_operate_tab(
-        sc,
-        opts,
-        render_guided_playbook=render_guided_playbook,
-        render_kpis=render_kpis,
-        render_charts=render_charts,
-        render_exec_summary=render_exec_summary,
-        render_timeline_and_actions=render_timeline_and_actions,
+def render_operator_control_room(sc: Scenario, opts: dict[str, Any]) -> None:
+    """Operator Control Room layout: KPI tiles, alarm queue, recommended actions. No charts."""
+    base = f"rt__{sc.key}"
+    hist = st.session_state.get(f"{base}__history", pd.DataFrame())
+
+    # System status banner
+    if hist.empty:
+        status_txt = "INITIALIZING"
+        status_css = "warn"
+    else:
+        latest = hist.iloc[-1]
+        anomaly_val = float(latest.get("anomaly_score", 0.0) or 0.0) if pd.notna(
+            latest.get("anomaly_score", np.nan)
+        ) else 0.0
+        if anomaly_val >= 1.0:
+            status_txt = "🔴 CRITICAL"
+            status_css = "bad"
+        elif anomaly_val > 0.6:
+            status_txt = "⚠ ALERT"
+            status_css = "warn"
+        else:
+            status_txt = "● NORMAL"
+            status_css = "ok"
+
+    st.markdown(
+        f"<div class='panel-note' style='text-align:center;padding:14px'>"
+        f"<span style='font-size:1.1rem;font-weight:700'>SYSTEM STATUS&nbsp;&nbsp;"
+        f"<span class='status-badge {status_css}'>{status_txt}</span></span></div>",
+        unsafe_allow_html=True,
     )
+    render_kpis(sc)
+    render_timeline_and_actions(sc)
+
+
+def render_executive_kpis(sc: Scenario) -> None:
+    """Executive KPI tiles: anomalies caught, cost avoided, uptime, model health."""
+    base = f"rt__{sc.key}"
+    hist = st.session_state.get(f"{base}__history", pd.DataFrame())
+    drift = float(st.session_state.get(f"{base}__drift", 0.0))
+
+    if hist.empty:
+        st.info(
+            "Start replay to generate anomaly metrics and business value estimates.",
+            icon="📊",
+        )
+        return
+
+    # Anomaly count
+    anom_col = "anomaly_score"
+    anomaly_count = 0
+    if anom_col in hist.columns:
+        anomaly_count = int((hist[anom_col].fillna(0) > 0.7).sum())
+
+    # Cost avoided (using BVA prevention_rate × cost_per_event)
+    cost_avoided = anomaly_count * sc.bva.cost_per_event_eur * sc.bva.prevention_rate
+
+    # Uptime % (fraction of steps with anomaly < 0.7)
+    total_steps = max(1, len(hist))
+    safe_steps = total_steps - anomaly_count
+    uptime_pct = safe_steps / total_steps
+
+    # MAE
+    mae = rolling_mae(hist)
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Anomalies Caught", str(anomaly_count))
+    c2.metric("Cost Avoided", fmt_money(cost_avoided))
+    c3.metric("Uptime", f"{uptime_pct:.1%}")
+    drift_label = "HIGH" if drift > 0.7 else ("MEDIUM" if drift > 0.4 else "LOW")
+    c4.metric(
+        "Model Health",
+        "Degraded" if drift > 0.7 else "Healthy",
+        f"Drift: {drift_label}",
+    )
+    if not pd.isna(mae):
+        st.caption(f"Rolling MAE (last 40 steps): {mae:.3f}")
+
+
+def render_operate_tab(sc: Scenario, opts: dict[str, Any]) -> None:
+    persona = opts.get("persona", "Data Scientist")
+    if persona == "Operator":
+        render_operator_control_room(sc, opts)
+    elif persona == "Executive":
+        render_executive_kpis(sc)
+        render_exec_summary(sc)
+    else:
+        # Data Scientist — full layout
+        _render_operate_tab(
+            sc,
+            opts,
+            render_guided_playbook=render_guided_playbook,
+            render_kpis=render_kpis,
+            render_charts=render_charts,
+            render_exec_summary=render_exec_summary,
+            render_timeline_and_actions=render_timeline_and_actions,
+        )
 
 
 def render_diagnostics_tab(sc: Scenario) -> None:
@@ -2728,7 +3047,7 @@ def main() -> None:
             icon="🩺",
         )
     render_controls_strip(sc, opts)
-    if opts["story_mode"]:
+    if opts["story_mode"] and opts.get("persona", "Data Scientist") == "Data Scientist":
         render_story(sc)
     tabs = st.tabs(["Operate", "Diagnostics", "Value & Governance"])
 

@@ -7,6 +7,9 @@ def inject_demo_styles(st: Any) -> None:
     st.markdown(
         """
         <style>
+        :root { color-scheme: light !important; }
+        .stApp { color-scheme: light !important; }
+        [data-testid="stAppViewContainer"] { color-scheme: light !important; }
         :root {
           --teal-deep: #0e9083;
           --teal-medium: #1b9b8f;

@@ -90,26 +90,52 @@ def test_clinical_generator_plausible_vitals_and_missing_lactate() -> None:
     assert 0.005 <= lactate_missing <= 0.10
 
 
-def test_automotive_generator_telemetry_ranges_and_binary_fields() -> None:
+def test_automotive_generator_vehicle_telemetry_ranges() -> None:
     app = _load_app()
     df = app.gen_auto(1500)
+    assert {
+        "speed_kmh",
+        "headway_s",
+        "acceleration_ms2",
+        "ttc_s",
+        "lane_change",
+    }.issubset(df.columns)
     assert df["speed_kmh"].between(0, 220).all()
-    assert df["headway_s"].between(0.2, 10).all()
-    assert df["ttc_proxy"].between(0, 20).all()
+    assert df["headway_s"].between(0.2, 8.0).all()
+    assert df["ttc_s"].between(0, 20).all()
     assert df["lane_change"].isin([0, 1]).all()
+    # Physics constraint: acceleration bounded by ±10 m/s²
+    assert df["acceleration_ms2"].between(-10.0, 10.0).all()
+    # Tailgating drift at 55%: headway should be lower in second half
+    n = len(df)
+    mid = n // 2
+    late_headway = float(df["headway_s"].iloc[mid:].mean())
+    early_headway = float(df["headway_s"].iloc[:mid].mean())
+    assert late_headway < early_headway  # headway decreases during tailgating phase
 
 
-def test_hr_generator_plausible_absenteeism_features() -> None:
+def test_cybersecurity_generator_plausible_security_features() -> None:
     app = _load_app()
-    df = app.gen_hr(720)
-    assert df["workload_index"].between(0.3, 1.3).all()
-    assert df["overtime_hours"].between(0, 16).all()
-    assert df["commute_km"].between(1, 60).all()
-    assert df["absence_hours"].between(0, 40).all()
-    assert df["prolonged_absence"].isin([0, 1]).all()
-    corr = float(df[["overtime_hours", "absence_hours"]].corr().iloc[0, 1])
-    assert np.isfinite(corr)
-    assert corr > 0.15
+    df = app.gen_hr(1440)  # 24 hours of minute data
+    assert {
+        "request_rate",
+        "latency_p95_ms",
+        "error_rate",
+        "auth_failures",
+        "bytes_out_mb",
+    }.issubset(df.columns)
+    assert (df["request_rate"] > 0).mean() > 0.98
+    assert (df["auth_failures"] >= 0).all()
+    assert (df["bytes_out_mb"] >= 0).all()
+    assert df["error_rate"].between(0, 1).all()
+    # During attack phase (55%+), auth_failures and bytes_out_mb should be elevated
+    split = int(0.65 * len(df))
+    attack_auth = float(df["auth_failures"].iloc[split:].mean())
+    normal_auth = float(df["auth_failures"].iloc[:split].mean())
+    assert attack_auth > normal_auth
+    attack_egress = float(df["bytes_out_mb"].iloc[split:].mean())
+    normal_egress = float(df["bytes_out_mb"].iloc[:split].mean())
+    assert attack_egress > normal_egress
 
 
 def test_energy_generator_plausible_thermal_and_power_relationships() -> None:
