@@ -1,0 +1,57 @@
+name: Demo Visual Regression
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "app.py"
+      - "demo/**"
+      - "scripts/capture_demo_screenshot.py"
+      - "scripts/check_visual_regression.py"
+      - "tests/visual_baselines/**"
+      - ".github/workflows/demo-visual-regression.yml"
+
+jobs:
+  screenshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install package + visual test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pip install playwright pillow
+
+      - name: Install browser
+        run: |
+          python -m playwright install --with-deps chromium
+
+      - name: Capture Streamlit demo screenshot
+        run: |
+          python scripts/capture_demo_screenshot.py \
+            --app app.py \
+            --output artifacts/demo-home.png \
+            --width 1600 \
+            --height 900 \
+            --settle-ms 4000
+
+      - name: Compare screenshot to baseline (bootstrap-safe)
+        run: |
+          python scripts/check_visual_regression.py \
+            --baseline tests/visual_baselines/demo-home.png \
+            --actual artifacts/demo-home.png \
+            --diff-output artifacts/demo-home.diff.png \
+            --mean-diff-threshold 6.0
+
+      - name: Upload visual artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-visual-regression
+          path: artifacts/
+          if-no-files-found: warn
