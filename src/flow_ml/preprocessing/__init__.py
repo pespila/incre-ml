@@ -1,3 +1,4 @@
+from .encoding import OneHotEncoder, TargetEncoder
 from .scaler import MinMaxScaler, StandardScaler
 from .selection import SelectKBest
 from .temporal import (
@@ -13,4 +14,6 @@ __all__ = [
     "LagFeatureTransformer",
     "RollingStatsTransformer",
     "DateTimeFeaturesTransformer",
+    "OneHotEncoder",
+    "TargetEncoder",
 ]

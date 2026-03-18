@@ -13,10 +13,12 @@ class SelectKBest(Transformer):
     during the learn_one phase.
     """
 
-    def __init__(self, k: int = 5):
+    def __init__(self, k: int = 5, update_interval: int = 100) -> None:
         if k <= 0:
             raise ValueError("k must be > 0")
         self.k = k
+        self.update_interval = update_interval
+        self._sample_count = 0
         self.feature_correlations: dict[str, RunningCorrelation] = {}
         self.top_k_features: list[str] = []
 
@@ -37,9 +39,10 @@ class SelectKBest(Transformer):
                 self.feature_correlations[feat] = RunningCorrelation()
             self.feature_correlations[feat].update(fval, fy)
 
-        # Periodically update the top-k list
-        # In a real implementation, you might only do this every N samples.
-        self._update_top_k()
+        self._sample_count += 1
+        # Amortized update: only recompute top-k every update_interval samples
+        if self._sample_count % self.update_interval == 0 or not self.top_k_features:
+            self._update_top_k()
         return self
 
     def _update_top_k(self) -> None:
@@ -59,6 +62,7 @@ class SelectKBest(Transformer):
     def clear(self) -> None:
         self.feature_correlations = {}
         self.top_k_features = []
+        self._sample_count = 0
 
     def get_correlations(self) -> dict[str, float]:
         """Returns the current absolute correlation for all features."""

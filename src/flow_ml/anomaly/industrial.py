@@ -85,13 +85,18 @@ class CUSUMDetector(Detector):
 class SeasonalAnomalyDetector(Detector):
     """Detects anomalies by comparing to seasonal expectations."""
 
-    def __init__(self, model: Regressor, threshold: float = 3.0) -> None:
+    def __init__(
+        self, model: Regressor, threshold: float = 3.0, max_seasons: int = 256
+    ) -> None:
         self.model = model
         self.tracker = ResidualTracker()
         self.threshold = max(1e-9, float(threshold))
         self.last_score = 0.0
         self.min_samples = 5
+        self.max_seasons = max_seasons
         self.season_trackers: dict[Any, ResidualTracker] = {}
+        self._access_order: dict[Any, int] = {}
+        self._access_counter = 0
 
     def _season_key(self, x: dict[str, Any]) -> Any:
         for key in (
@@ -142,6 +147,14 @@ class SeasonalAnomalyDetector(Detector):
             residual = y - y_pred
             key = self._season_key(x)
             season_tracker = self.season_trackers.setdefault(key, ResidualTracker())
+            # Track access order for LRU eviction
+            self._access_counter += 1
+            self._access_order[key] = self._access_counter
+            # Evict least-recently-used key when over limit
+            if len(self.season_trackers) > self.max_seasons:
+                lru_key = min(self._access_order, key=self._access_order.get)  # type: ignore[arg-type]
+                del self.season_trackers[lru_key]
+                del self._access_order[lru_key]
             self.last_score = self._score_from_trackers(residual, season_tracker)
             self.tracker.update(y, y_pred)
             season_tracker.update(y, y_pred)
@@ -153,3 +166,5 @@ class SeasonalAnomalyDetector(Detector):
         self.tracker.clear()
         self.last_score = 0.0
         self.season_trackers.clear()
+        self._access_order.clear()
+        self._access_counter = 0

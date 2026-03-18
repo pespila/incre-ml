@@ -1,6 +1,7 @@
 from .base import Metric
 from .classification import (
     F1,
+    ROCAUC,
     Accuracy,
     BalancedAccuracy,
     BrierScore,
@@ -26,4 +27,5 @@ __all__ = [
     "BrierScore",
     "LogLoss",
     "BalancedAccuracy",
+    "ROCAUC",
 ]

@@ -1,19 +1,15 @@
 from ..base.regressor import Regressor
+from .bagging import OzaBagging
+from .boosting import OzaBoost
 from .pipeline import Pipeline
+from .stacking import StackingClassifier, StackingRegressor
 from .tournament import ModelTournament
 from .transformers import ColumnTransformer, FeatureUnion
 from .wrappers import AlertSuppressionWrapper
 
 
 class ChampionChallenger(ModelTournament):
-    """Backward-compatible two-model champion/challenger via ``ModelTournament``.
-
-    Accepts the old positional API::
-
-        cc = ChampionChallenger(champion_model, challenger_model)
-
-    which maps to ``ModelTournament({"champion": ..., "challenger": ...})``.
-    """
+    """Backward-compatible two-model champion/challenger via ``ModelTournament``."""
 
     def __init__(
         self,
@@ -34,4 +30,8 @@ __all__ = [
     "ModelTournament",
     "ChampionChallenger",
     "AlertSuppressionWrapper",
+    "OzaBagging",
+    "OzaBoost",
+    "StackingRegressor",
+    "StackingClassifier",
 ]

@@ -1,3 +1,4 @@
+from collections import deque
 from datetime import datetime
 from typing import Any
 
@@ -15,16 +16,14 @@ class LagFeatureTransformer(Transformer):
             raise ValueError("all lags must be positive integers")
         self.lags = lags
         self.feature_name = feature_name
-        self.history: list[float] = []
         self.max_lag = max(lags) if lags else 0
+        self.history: deque[float] = deque(maxlen=self.max_lag)
 
     def learn_one(
         self, x: dict[str, Any], y: Any | None = None
     ) -> "LagFeatureTransformer":
         if y is not None:
             self.history.append(float(y))
-            if len(self.history) > self.max_lag:
-                self.history.pop(0)
         return self
 
     def transform_one(self, x: dict[str, Any]) -> dict[str, Any]:
@@ -37,7 +36,7 @@ class LagFeatureTransformer(Transformer):
         return x_transformed
 
     def clear(self) -> None:
-        self.history = []
+        self.history = deque(maxlen=self.max_lag)
 
 
 class RollingStatsTransformer(Transformer):
@@ -48,33 +47,50 @@ class RollingStatsTransformer(Transformer):
             raise ValueError("window_size must be > 0")
         self.window_size = window_size
         self.feature_name = feature_name
-        self.buffer: list[float] = []
+        self.buffer: deque[float] = deque(maxlen=window_size)
+        self._current_stats = RunningStatistics()
+        self._cached_mean = 0.0
+        self._cached_std = 0.0
 
     def learn_one(
         self, x: dict[str, Any], y: Any | None = None
     ) -> "RollingStatsTransformer":
         if y is not None:
-            self.buffer.append(float(y))
-            if len(self.buffer) > self.window_size:
-                self.buffer.pop(0)
+            val = float(y)
+            if len(self.buffer) == self.window_size:
+                # Buffer full — rebuild stats (eviction requires rebuild with Welford's)
+                self.buffer.append(val)
+                self._rebuild_stats()
+            else:
+                self.buffer.append(val)
+                self._current_stats.update(val)
+                self._cached_mean = self._current_stats.mean
+                self._cached_std = self._current_stats.std_dev
         return self
+
+    def _rebuild_stats(self) -> None:
+        """Rebuild stats from buffer after eviction."""
+        self._current_stats = RunningStatistics()
+        for v in self.buffer:
+            self._current_stats.update(v)
+        self._cached_mean = self._current_stats.mean
+        self._cached_std = self._current_stats.std_dev
 
     def transform_one(self, x: dict[str, Any]) -> dict[str, Any]:
         x_transformed = x.copy()
         if self.buffer:
-            stats = RunningStatistics()
-            for val in self.buffer:
-                stats.update(val)
-
-            x_transformed[f"{self.feature_name}_rolling_mean"] = stats.mean
-            x_transformed[f"{self.feature_name}_rolling_std"] = stats.std_dev
+            x_transformed[f"{self.feature_name}_rolling_mean"] = self._cached_mean
+            x_transformed[f"{self.feature_name}_rolling_std"] = self._cached_std
         else:
             x_transformed[f"{self.feature_name}_rolling_mean"] = 0.0
             x_transformed[f"{self.feature_name}_rolling_std"] = 0.0
         return x_transformed
 
     def clear(self) -> None:
-        self.buffer = []
+        self.buffer = deque(maxlen=self.window_size)
+        self._current_stats = RunningStatistics()
+        self._cached_mean = 0.0
+        self._cached_std = 0.0
 
 
 class DateTimeFeaturesTransformer(Transformer):

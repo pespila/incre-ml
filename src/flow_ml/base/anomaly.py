@@ -29,6 +29,13 @@ class Detector(ABC):
         """
         pass
 
+    def explain_one(self, x: dict[str, Any]) -> dict[str, float]:
+        """Explain the anomaly score for a single observation.
+
+        Default implementation returns empty dict. Override in subclasses.
+        """
+        return {}
+
     @abstractmethod
     def clear(self) -> None:
         """Reset the detector state."""

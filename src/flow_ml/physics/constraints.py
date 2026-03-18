@@ -77,3 +77,65 @@ class MonotonicConstraint(Constraint):
         if self.direction == "increasing":
             return float(max(self.last_y, y_pred))
         return float(min(self.last_y, y_pred))
+
+
+class CompositeConstraint(Constraint):
+    """Composes multiple constraints, applying them in sequence.
+
+    Each constraint is applied in order. The final projected value
+    satisfies all constraints (or the best approximation thereof).
+    """
+
+    def __init__(self, constraints: list[Constraint]) -> None:
+        if not constraints:
+            raise ValueError("Must provide at least one constraint")
+        self.constraints = constraints
+
+    def violation_one(self, x: dict[str, Any], y_pred: float) -> float:
+        """Returns the maximum violation across all constraints."""
+        return max(c.violation_one(x, y_pred) for c in self.constraints)
+
+    def project_one(self, x: dict[str, Any], y_pred: float) -> float:
+        """Apply all constraints in sequence."""
+        projected = y_pred
+        for c in self.constraints:
+            projected = c.project_one(x, projected)
+        return projected
+
+    def explain_one(self, x: dict[str, Any], y_pred: float) -> dict[str, float]:
+        """Explain violations from all constraints."""
+        result: dict[str, float] = {}
+        for i, c in enumerate(self.constraints):
+            v = c.violation_one(x, y_pred)
+            name = c.__class__.__name__
+            result[f"{name}_{i}_violation"] = v
+        result["total_violation"] = self.violation_one(x, y_pred)
+        return result
+
+    def learn_one(self, x: dict[str, Any], y: float) -> None:
+        """Propagate learning to stateful constraints."""
+        for c in self.constraints:
+            if hasattr(c, "learn_one"):
+                c.learn_one(x, y)
+
+
+class SoftConstraintWrapper:
+    """Applies constraints as soft penalties rather than hard projections.
+
+    Instead of projecting predictions, applies a penalty that nudges
+    the prediction toward the feasible region.
+    """
+
+    def __init__(self, constraint: Constraint, penalty_weight: float = 0.5) -> None:
+        if not (0.0 <= penalty_weight <= 1.0):
+            raise ValueError("penalty_weight must be in [0, 1]")
+        self.constraint = constraint
+        self.penalty_weight = penalty_weight
+
+    def apply(self, x: dict[str, Any], y_pred: float) -> float:
+        """Apply soft constraint: blend between raw prediction and projected value."""
+        violation = self.constraint.violation_one(x, y_pred)
+        if violation <= 0:
+            return y_pred
+        projected = self.constraint.project_one(x, y_pred)
+        return y_pred + self.penalty_weight * (projected - y_pred)

@@ -50,7 +50,7 @@ class Pipeline:
             elif isinstance(step, Detector):
                 if y is not None:
                     try:
-                        step.learn_one(x_transformed, y)  # type: ignore[call-arg]
+                        step.learn_one(x_transformed, y=y)  # type: ignore[call-arg]
                     except TypeError:
                         step.learn_one(x_transformed)
                 else:

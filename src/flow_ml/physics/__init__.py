@@ -1,4 +1,10 @@
-from .constraints import MonotonicConstraint, RangeConstraint, RateLimitConstraint
+from .constraints import (
+    CompositeConstraint,
+    MonotonicConstraint,
+    RangeConstraint,
+    RateLimitConstraint,
+    SoftConstraintWrapper,
+)
 from .thermal import NewtonCoolingConstraint, SoftConstraint
 
 __all__ = [
@@ -7,4 +13,6 @@ __all__ = [
     "RangeConstraint",
     "RateLimitConstraint",
     "MonotonicConstraint",
+    "CompositeConstraint",
+    "SoftConstraintWrapper",
 ]

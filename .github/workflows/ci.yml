@@ -67,7 +67,11 @@ jobs:
             tests/test_drift_benchmarks.py \
             tests/test_drift_advanced_validation.py \
             tests/test_remaining_modules_validation.py \
-            tests/test_reference_benchmarks_remaining.py
+            tests/test_reference_benchmarks_remaining.py \
+            tests/test_clustering.py \
+            tests/test_encoding.py \
+            tests/test_ensembles.py \
+            tests/test_drift_adaptive.py
 
   certification:
     needs: baseline

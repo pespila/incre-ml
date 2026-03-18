@@ -8,9 +8,10 @@ from ..base.classifier import Classifier
 class HoeffdingNode:
     """A node in the Hoeffding Tree for classification."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_bins: int = 64) -> None:
         self.count = 0
         self.class_counts: dict[str | int, int] = {}
+        self.max_bins = max_bins
 
         # Split info
         self.is_leaf = True
@@ -39,6 +40,32 @@ class HoeffdingNode:
 
             stats = self.feature_stats[feat][fval]
             stats[y] = stats.get(y, 0) + 1
+
+            # Merge closest bins if exceeding max_bins
+            if len(self.feature_stats[feat]) > self.max_bins:
+                self._merge_closest_bins(feat)
+
+    def _merge_closest_bins(self, feat: str) -> None:
+        """Merge the two closest bins for a feature to bound memory."""
+        bins = sorted(self.feature_stats[feat].keys())
+        if len(bins) < 2:
+            return
+
+        # Find the two closest bins
+        min_gap = float("inf")
+        merge_idx = 0
+        for i in range(len(bins) - 1):
+            gap = bins[i + 1] - bins[i]
+            if gap < min_gap:
+                min_gap = gap
+                merge_idx = i
+
+        # Merge bins[merge_idx+1] into bins[merge_idx]
+        b1, b2 = bins[merge_idx], bins[merge_idx + 1]
+        merged = self.feature_stats[feat][b1]
+        for label, count in self.feature_stats[feat][b2].items():
+            merged[label] = merged.get(label, 0) + count
+        del self.feature_stats[feat][b2]
 
     def get_gini(self, counts: dict[str | int, int], total: int) -> float:
         if total == 0:
@@ -91,7 +118,11 @@ class HoeffdingTreeClassifier(Classifier):
     """Hoeffding Tree Classifier for online multi-class classification."""
 
     def __init__(
-        self, delta: float = 0.01, grace_period: int = 50, tau: float = 0.05
+        self,
+        delta: float = 0.01,
+        grace_period: int = 50,
+        tau: float = 0.05,
+        max_bins: int = 64,
     ) -> None:
         if not (0.0 < delta < 1.0):
             raise ValueError("delta must be in (0, 1)")
@@ -99,7 +130,8 @@ class HoeffdingTreeClassifier(Classifier):
             raise ValueError("grace_period must be > 0")
         if tau < 0.0:
             raise ValueError("tau must be >= 0")
-        self.root = HoeffdingNode()
+        self.max_bins = max_bins
+        self.root = HoeffdingNode(max_bins=max_bins)
         self.delta = float(delta)
         self.grace_period = int(grace_period)
         self.tau = float(tau)
@@ -154,8 +186,11 @@ class HoeffdingTreeClassifier(Classifier):
             node.is_leaf = False
             node.split_feature = best_feat
             node.split_value = best_val
-            node.children = {True: HoeffdingNode(), False: HoeffdingNode()}
+            node.children = {
+                True: HoeffdingNode(max_bins=self.max_bins),
+                False: HoeffdingNode(max_bins=self.max_bins),
+            }
             node.feature_stats = {}
 
     def clear(self) -> None:
-        self.root = HoeffdingNode()
+        self.root = HoeffdingNode(max_bins=self.max_bins)

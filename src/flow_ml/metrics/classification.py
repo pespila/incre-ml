@@ -185,3 +185,46 @@ class BalancedAccuracy(Metric):
         self.fn = 0
         self.tn = 0
         self.fp = 0
+
+
+class ROCAUC(Metric):
+    """Online ROC-AUC using the Mann-Whitney U statistic.
+
+    Maintains running counts for concordant, discordant, and tied pairs.
+    Requires y_proba in kwargs for probability scores.
+    """
+
+    def __init__(self, pos_label: str | int = 1) -> None:
+        self.pos_label = pos_label
+        self._pos_scores: list[float] = []
+        self._neg_scores: list[float] = []
+
+    def update(self, y_true: Any, y_pred: Any, **kwargs: Any) -> "ROCAUC":
+        y_proba = float(kwargs.get("y_proba", 0.0))
+        if y_true == self.pos_label:
+            self._pos_scores.append(y_proba)
+        else:
+            self._neg_scores.append(y_proba)
+        return self
+
+    def get(self) -> float:
+        n_pos = len(self._pos_scores)
+        n_neg = len(self._neg_scores)
+        if n_pos == 0 or n_neg == 0:
+            return 0.5
+
+        # Mann-Whitney U statistic
+        concordant = 0
+        tied = 0
+        for ps in self._pos_scores:
+            for ns in self._neg_scores:
+                if ps > ns:
+                    concordant += 1
+                elif ps == ns:
+                    tied += 1
+
+        return (concordant + 0.5 * tied) / (n_pos * n_neg)
+
+    def clear(self) -> None:
+        self._pos_scores = []
+        self._neg_scores = []

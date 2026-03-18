@@ -1,3 +1,4 @@
+from collections import deque
 from typing import Any
 
 from ..base import Regressor
@@ -30,17 +31,14 @@ class SeasonalNaiveForecaster(Regressor):
         if season_length <= 0:
             raise ValueError("season_length must be > 0")
         self.season_length = season_length
-        self.buffer: list[float] = []
+        self.buffer: deque[float] = deque(maxlen=season_length)
 
     def learn_one(self, x: dict[str, Any], y: float) -> "SeasonalNaiveForecaster":
         self.buffer.append(y)
-        if len(self.buffer) > self.season_length:
-            self.buffer.pop(0)
         return self
 
     def predict_one(self, x: dict[str, Any]) -> float:
         if len(self.buffer) < self.season_length:
-            # Fallback to naive if season is not complete
             return self.buffer[-1] if self.buffer else 0.0
         return self.buffer[0]
 
@@ -48,4 +46,4 @@ class SeasonalNaiveForecaster(Regressor):
         return {"seasonal_value": self.predict_one(x)}
 
     def clear(self) -> None:
-        self.buffer = []
+        self.buffer = deque(maxlen=self.season_length)

@@ -1,4 +1,5 @@
 from .hoeffding import HoeffdingTreeClassifier
+from .knn import WindowedKNN
 from .linear import (
     AbstainingClassifier,
     PassiveAggressiveClassifier,
@@ -16,4 +17,5 @@ __all__ = [
     "PassiveAggressiveClassifier",
     "AbstainingClassifier",
     "AdaptiveRandomForestClassifier",
+    "WindowedKNN",
 ]

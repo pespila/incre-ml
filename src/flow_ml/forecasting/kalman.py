@@ -46,7 +46,10 @@ class KalmanFilterRegressor(Regressor):
         z = np.array([y])
         y_residual = z - self.h @ self.x
         s = self.h @ self.p @ self.h.T + self.r
-        k = self.p @ self.h.T @ np.linalg.inv(s)
+        # Regularization guard for numerical stability
+        s += 1e-10 * np.eye(s.shape[0])
+        # Use solve instead of inv for numerical stability
+        k = np.linalg.solve(s, (self.p @ self.h.T).T).T
 
         self.x = self.x + k @ y_residual
         self.p = (np.eye(2) - k @ self.h) @ self.p

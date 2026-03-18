@@ -1,3 +1,4 @@
+from collections import deque
 from math import comb
 from typing import Any
 
@@ -14,7 +15,7 @@ class AR(Regressor):
     def __init__(self, p: int = 1, learning_rate: float = 0.01) -> None:
         self.p = p
         self.model = LinearRegression(learning_rate=learning_rate)
-        self.history: list[float] = []
+        self.history: deque[float] = deque(maxlen=p)
 
     def _get_features(self) -> dict[str, float]:
         """Convert the history of the last `p` points into features."""
@@ -23,16 +24,11 @@ class AR(Regressor):
         }
 
     def learn_one(self, x: dict[str, Any], y: float) -> "AR":
-        # Learn from the point using the features (lags)
         if len(self.history) == self.p:
             features = self._get_features()
             self.model.learn_one(features, y)
 
-        # Update history
         self.history.append(y)
-        if len(self.history) > self.p:
-            self.history.pop(0)
-
         return self
 
     def predict_one(self, x: dict[str, Any]) -> float:
@@ -49,7 +45,7 @@ class AR(Regressor):
 
     def clear(self) -> None:
         self.model.clear()
-        self.history = []
+        self.history = deque(maxlen=self.p)
 
 
 class SNARIMAX(Regressor):
@@ -86,36 +82,44 @@ class SNARIMAX(Regressor):
                 "Seasonal orders require a positive seasonality period `s`."
             )
 
-        self.p = p  # Auto-regressive order
-        self.d = d  # Differencing order
-        self.q = q  # Moving average order
-        self.p_seasonal = p_seasonal  # Seasonal AR order
-        self.d_seasonal = d_seasonal  # Seasonal differencing order
-        self.q_seasonal = q_seasonal  # Seasonal MA order
-        self.s = s  # Seasonality period
+        self.p = p
+        self.d = d
+        self.q = q
+        self.p_seasonal = p_seasonal
+        self.d_seasonal = d_seasonal
+        self.q_seasonal = q_seasonal
+        self.s = s
 
         self.model = LinearRegression(learning_rate=learning_rate)
-        self.history: list[float] = []
-        self.transformed_history: list[float] = []
-        self.residual_history: list[float] = []
         self._diff_coeffs = self._build_differencing_coefficients()
+
+        # Compute state cap once in __init__
+        max_state_lag = max(
+            self._max_required_raw_lag(),
+            self.p,
+            self.q,
+            self.p_seasonal * self.s if self.s > 0 else 0,
+            self.q_seasonal * self.s if self.s > 0 else 0,
+        )
+        self._state_cap = max(8, max_state_lag + 4)
+
+        self.history: deque[float] = deque(maxlen=self._state_cap)
+        self.transformed_history: deque[float] = deque(maxlen=self._state_cap)
+        self.residual_history: deque[float] = deque(maxlen=self._state_cap)
 
     def _build_differencing_coefficients(self) -> dict[int, float]:
         """Build coefficients for (1-B)^d * (1-B^s)^D as lag->coefficient."""
         coeffs: dict[int, float] = {0: 1.0}
 
-        # (1 - B)^d
         for k in range(1, self.d + 1):
             coeffs[k] = coeffs.get(k, 0.0) + ((-1.0) ** k) * float(comb(self.d, k))
 
-        # (1 - B^s)^D
         seasonal_coeffs: dict[int, float] = {0: 1.0}
         for k in range(1, self.d_seasonal + 1):
             seasonal_coeffs[k * self.s] = seasonal_coeffs.get(k * self.s, 0.0) + (
                 (-1.0) ** k
             ) * float(comb(self.d_seasonal, k))
 
-        # Convolution: non-seasonal * seasonal
         final_coeffs: dict[int, float] = {}
         for lag_a, coef_a in coeffs.items():
             for lag_b, coef_b in seasonal_coeffs.items():
@@ -140,19 +144,16 @@ class SNARIMAX(Regressor):
         return float(z_t)
 
     def _get_features(self) -> dict[str, float]:
-        features = {}
-        # Lags
+        features: dict[str, float] = {}
         for i in range(1, min(self.p + 1, len(self.transformed_history) + 1)):
             features[f"lag_{i}"] = self.transformed_history[-i]
 
-        # Seasonal Lags
         if self.s > 0:
             for i in range(1, self.p_seasonal + 1):
                 idx = i * self.s
                 if len(self.transformed_history) >= idx:
                     features[f"seasonal_lag_{i}"] = self.transformed_history[-idx]
 
-        # Moving-average residual lags
         for i in range(1, min(self.q + 1, len(self.residual_history) + 1)):
             features[f"ma_{i}"] = self.residual_history[-i]
 
@@ -186,23 +187,6 @@ class SNARIMAX(Regressor):
             self.residual_history.append(float(z_t - z_pred))
 
         self.history.append(float(y))
-
-        # Keep bounded state (enough for lags + differencing + a small buffer)
-        max_state_lag = max(
-            self._max_required_raw_lag(),
-            self.p,
-            self.q,
-            self.p_seasonal * self.s if self.s > 0 else 0,
-            self.q_seasonal * self.s if self.s > 0 else 0,
-        )
-        state_cap = max(8, max_state_lag + 4)
-        if len(self.history) > state_cap:
-            self.history.pop(0)
-        if len(self.transformed_history) > state_cap:
-            self.transformed_history.pop(0)
-        if len(self.residual_history) > state_cap:
-            self.residual_history.pop(0)
-
         return self
 
     def predict_one(self, x: dict[str, Any]) -> float:
@@ -226,6 +210,6 @@ class SNARIMAX(Regressor):
 
     def clear(self) -> None:
         self.model.clear()
-        self.history = []
-        self.transformed_history = []
-        self.residual_history = []
+        self.history = deque(maxlen=self._state_cap)
+        self.transformed_history = deque(maxlen=self._state_cap)
+        self.residual_history = deque(maxlen=self._state_cap)
