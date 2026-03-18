@@ -42,19 +42,15 @@ def test_app_replay_smoke_manufacturing() -> None:
 
     sc = app.scenarios()["manufacturing"]
     opts = {
-        "replay_rows": 240,
         "chart_window": 80,
         "step_size": 2,
         "auto_play": False,
         "auto_ms": 700,
         "use_physics": True,
-        "exec_mode": False,
-        "story_mode": False,
         "sync_interval": 14,
-        "persona": "Data Scientist",
     }
 
-    app.init_runtime(sc, opts["use_physics"], opts["replay_rows"])
+    app.init_runtime(sc, opts["use_physics"], 240)
     app.process_steps(sc, 5, opts)
 
     base = f"rt__{sc.key}"
@@ -64,7 +60,7 @@ def test_app_replay_smoke_manufacturing() -> None:
     assert "y" in hist.columns
 
 
-def test_app_guided_kickoff_and_snapshot_formatting() -> None:
+def test_app_replay_and_snapshot_formatting() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     if str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
@@ -78,25 +74,20 @@ def test_app_guided_kickoff_and_snapshot_formatting() -> None:
 
     sc = app.scenarios()["manufacturing"]
     opts = {
-        "replay_rows": 240,
         "chart_window": 80,
         "step_size": 2,
         "auto_play": False,
         "auto_ms": 700,
         "use_physics": True,
-        "exec_mode": False,
-        "story_mode": False,
         "sync_interval": 14,
-        "persona": "Operator",
     }
 
-    app.init_runtime(sc, opts["use_physics"], opts["replay_rows"])
-    app.run_guided_kickoff(sc, opts)
+    app.init_runtime(sc, opts["use_physics"], 240)
+    app.process_steps(sc, 20, opts)
 
     base = f"rt__{sc.key}"
     hist = app.st.session_state[f"{base}__history"]
     assert not hist.empty
-    assert app.st.session_state[f"{base}__paused"] is True
 
     assert app.format_snapshot_value(0.04) == "0.0400"
     assert (
@@ -119,19 +110,15 @@ def test_app_supply_chain_replay_values_stay_finite_and_bounded() -> None:
 
     sc = app.scenarios()["supply_chain"]
     opts = {
-        "replay_rows": 180,
         "chart_window": 80,
         "step_size": 2,
         "auto_play": False,
         "auto_ms": 700,
         "use_physics": False,
-        "exec_mode": False,
-        "story_mode": False,
         "sync_interval": 14,
-        "persona": "Operator",
     }
 
-    app.init_runtime(sc, opts["use_physics"], opts["replay_rows"])
+    app.init_runtime(sc, opts["use_physics"], 180)
     app.process_steps(sc, 40, opts)
 
     hist = app.st.session_state[f"rt__{sc.key}__history"]
