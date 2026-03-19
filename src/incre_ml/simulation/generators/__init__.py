@@ -1,4 +1,4 @@
-"""Domain-specific stream generators for flow-ml demos and testing.
+"""Domain-specific stream generators for incre-ml demos and testing.
 
 Each generator encapsulates:
 - AR(1) autocorrelation for temporal stickiness
@@ -8,7 +8,7 @@ Each generator encapsulates:
 - Configurable concept drift schedule
 
 All generators expose a ``next()`` method that returns a ``dict[str, Any]``
-observation and a ``target()`` float, matching the flow-ml streaming API.
+observation and a ``target()`` float, matching the incre-ml streaming API.
 """
 
 from .building import BuildingThermalStreamGenerator

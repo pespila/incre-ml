@@ -50,7 +50,7 @@ The CI pipeline runs three tiers:
 
 ## Architecture
 
-**flow-ml** is an industrial-grade online ML library for streaming data. Every algorithm processes one observation at a time — no batch operations.
+**incre-ml** is an incremental online ML library for streaming data. Every algorithm processes one observation at a time — no batch operations.
 
 ### Core Contract
 
@@ -65,7 +65,7 @@ model.clear() -> None                               # reset state
 
 All models use `x: dict[str, Any]` for features (not DataFrames/arrays) to enable sparse, heterogeneous, schema-agnostic streaming.
 
-### Base Classes (`src/flow_ml/base/`)
+### Base Classes (`src/incre_ml/base/`)
 
 The `base/` module defines all contracts. Before implementing a new model, identify which base class it extends:
 
@@ -109,4 +109,4 @@ The `base/` module defines all contracts. Before implementing a new model, ident
 
 ### Entry Point
 
-`app.py` is the Streamlit dashboard entry point. Supporting UI code lives in `demo/` (tabs, formatters, styles, data_specs). Both `app.py` and `demo/` are excluded from ruff linting.
+`app.py` is the Streamlit dashboard entry point. Supporting UI code lives in `demo/` (formatters, data_specs, session_runtime, ui_helpers). Both `app.py` and `demo/` are excluded from ruff linting.

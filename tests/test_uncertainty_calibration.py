@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
-from flow_ml.base.regressor import Regressor
-from flow_ml.uncertainty import ConformalRegressor
+
+from incre_ml.base.regressor import Regressor
+from incre_ml.uncertainty import ConformalRegressor
 
 
 class ConstantRegressor(Regressor):

@@ -1,16 +1,17 @@
 from datetime import datetime
 
 import pytest
-from flow_ml.anomaly.industrial import AlertSuppressionWrapper, ResidualZScoreDetector
-from flow_ml.base.regressor import Regressor
-from flow_ml.compose import (
+
+from incre_ml.anomaly.industrial import AlertSuppressionWrapper, ResidualZScoreDetector
+from incre_ml.base.regressor import Regressor
+from incre_ml.compose import (
     ChampionChallenger,
     ColumnTransformer,
     FeatureUnion,
     Pipeline,
 )
-from flow_ml.forecasting import NaiveForecaster
-from flow_ml.metrics import (
+from incre_ml.forecasting import NaiveForecaster
+from incre_ml.metrics import (
     F1,
     MAE,
     MAPE,
@@ -26,7 +27,7 @@ from flow_ml.metrics import (
     Precision,
     Recall,
 )
-from flow_ml.preprocessing import (
+from incre_ml.preprocessing import (
     DateTimeFeaturesTransformer,
     LagFeatureTransformer,
     MinMaxScaler,
@@ -34,8 +35,8 @@ from flow_ml.preprocessing import (
     SelectKBest,
     StandardScaler,
 )
-from flow_ml.serving import PredictService
-from flow_ml.tree import HoeffdingTreeRegressor
+from incre_ml.serving import PredictService
+from incre_ml.tree import HoeffdingTreeRegressor
 
 
 class ConstantRegressor(Regressor):

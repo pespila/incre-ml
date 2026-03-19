@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
-from flow_ml.classification import (
+
+from incre_ml.classification import (
     AbstainingClassifier,
     AdaptiveRandomForestClassifier,
     HoeffdingTreeClassifier,
@@ -9,7 +10,7 @@ from flow_ml.classification import (
     PassiveAggressiveClassifier,
     SGDClassifier,
 )
-from flow_ml.forecasting import (
+from incre_ml.forecasting import (
     TSB,
     Croston,
     HoltWinters,
@@ -19,8 +20,7 @@ from flow_ml.forecasting import (
     SeasonalNaiveForecaster,
     WeightedExpertsEnsemble,
 )
-from flow_ml.metrics import MAE
-
+from incre_ml.metrics import MAE
 from tests.fixtures.benchmark_streams import (
     binary_separable_stream,
     intermittent_stream,

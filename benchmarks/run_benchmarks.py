@@ -3,12 +3,12 @@
 import time
 from typing import Any
 
-from flow_ml.classification.hoeffding import HoeffdingTreeClassifier
-from flow_ml.classification.logistic import LogisticRegression
-from flow_ml.classification.naive_bayes import NaiveBayes
-from flow_ml.linear.regression import LinearRegression as LinReg
-from flow_ml.metrics.classification import Accuracy
-from flow_ml.metrics.regression import MAE
+from incre_ml.classification.hoeffding import HoeffdingTreeClassifier
+from incre_ml.classification.logistic import LogisticRegression
+from incre_ml.classification.naive_bayes import NaiveBayes
+from incre_ml.linear.regression import LinearRegression as LinReg
+from incre_ml.metrics.classification import Accuracy
+from incre_ml.metrics.regression import MAE
 
 from .datasets import agrawal_stream, hyperplane_stream, regression_stream, sea_stream
 

@@ -1,9 +1,10 @@
 import math
 
 import pytest
-from flow_ml.preprocessing import MinMaxScaler, SelectKBest, StandardScaler
-from flow_ml.serving import PredictService
-from flow_ml.tree import HoeffdingTreeRegressor
+
+from incre_ml.preprocessing import MinMaxScaler, SelectKBest, StandardScaler
+from incre_ml.serving import PredictService
+from incre_ml.tree import HoeffdingTreeRegressor
 
 
 def test_hoeffding_tree_learns_step_split_with_clear_margin() -> None:

@@ -4,14 +4,15 @@ from typing import Any
 
 import numpy as np
 import pytest
-from flow_ml.base.regressor import Regressor
-from flow_ml.control import EpsilonGreedyBandit
-from flow_ml.drift import ADWIN, EDDM, HddmA, PageHinkleyDrift
-from flow_ml.forecasting import BootstrappedRegressor
-from flow_ml.linear import LinearRegression
-from flow_ml.model_selection import BanditModelSelector
-from flow_ml.simulation import FaultInjection, SyntheticStreamGenerator
-from flow_ml.uncertainty import ConformalRegressor, ResidualUncertaintyWrapper
+
+from incre_ml.base.regressor import Regressor
+from incre_ml.control import EpsilonGreedyBandit
+from incre_ml.drift import ADWIN, EDDM, HddmA, PageHinkleyDrift
+from incre_ml.forecasting import BootstrappedRegressor
+from incre_ml.linear import LinearRegression
+from incre_ml.model_selection import BanditModelSelector
+from incre_ml.simulation import FaultInjection, SyntheticStreamGenerator
+from incre_ml.uncertainty import ConformalRegressor, ResidualUncertaintyWrapper
 
 pytestmark = pytest.mark.certification
 

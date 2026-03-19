@@ -1,5 +1,6 @@
 import numpy as np
-from flow_ml.drift import ADWIN
+
+from incre_ml.drift import ADWIN
 
 
 def test_adwin_drift_detection():

@@ -1,6 +1,6 @@
 import pytest
 
-from flow_ml.clustering import DBSTREAM, OnlineKMeans
+from incre_ml.clustering import DBSTREAM, OnlineKMeans
 
 
 class TestOnlineKMeans:

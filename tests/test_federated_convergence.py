@@ -1,12 +1,13 @@
 import math
 
 import pytest
-from flow_ml.federated import (
+
+from incre_ml.federated import (
     FederatedAveraging,
     FederatedCoordinator,
     FederatedEnsemble,
 )
-from flow_ml.linear import LinearRegression
+from incre_ml.linear import LinearRegression
 
 
 def test_federated_aggregation_nested_dicts_and_sets() -> None:

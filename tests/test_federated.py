@@ -1,5 +1,5 @@
-from flow_ml.federated.ensemble import FederatedEnsemble
-from flow_ml.linear import LinearRegression
+from incre_ml.federated.ensemble import FederatedEnsemble
+from incre_ml.linear import LinearRegression
 
 
 def test_federated_averaging():

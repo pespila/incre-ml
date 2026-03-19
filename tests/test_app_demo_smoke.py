@@ -8,7 +8,7 @@ def test_app_import_bootstraps_local_src() -> None:
     repo_root = Path(__file__).resolve().parents[1]
     script = """
 import app
-assert app.FLOWML_IMPORTS_AVAILABLE, "flow-ml imports unavailable"
+assert app.INCREML_IMPORTS_AVAILABLE, "incre-ml imports unavailable"
 assert app.HoltWinters is not None
 assert app.Pipeline is not None
 assert len(app.scenarios()) >= 1

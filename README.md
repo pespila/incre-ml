@@ -1,112 +1,188 @@
-# flow-ml: Online Machine Learning in Python
+# incre-ml
 
-`flow-ml` is a lightweight, modular Python library for **online machine learning**. It is designed to process and learn from data streams incrementally, one observation at a time. This makes it ideal for real-time applications such as industrial monitoring, financial forecasting, and streaming classification.
-
-## Key Features
-
-- **Online Forecasting:** Models like Holt-Winters, AR, and SNARIMAX that adapt to trends and seasonality.
-- **Anomaly Detection:** A 3-tier approach combining statistical (Z-Score), geometric (Half-Space Trees), and predictive methods.
-- **Streaming Classification:** Incremental versions of Logistic Regression, Naive Bayes, and Hoeffding Trees.
-- **Data Pipelines:** Chain transformers (like StandardScaler) and predictors into unified streaming workflows.
-- **Dynamic Feature Selection:** Online Pearson correlation to identify relevant features in real-time.
-- **Interactive Dashboard:** Built-in Streamlit dashboard for live visualization of streams and model performance.
-
-## Installation
-
-### Standard Installation
-```bash
-pip install flow-ml
-```
-
-### Development Setup
-To contribute to `flow-ml`, follow these steps to set up a virtual environment and development tools:
-
-1. **Clone and Navigate:**
-   ```bash
-   git clone https://github.com/your-repo/flow-ml.git
-   cd flow-ml
-   ```
-
-2. **Create Virtual Environment:**
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
-
-3. **Install in Editable Mode with Dev Tools:**
-   ```bash
-   pip install --upgrade pip
-   pip install -e ".[dev]"
-   ```
-
-4. **Initialize Pre-commit Hooks:**
-   ```bash
-   pre-commit install
-   ```
-
-## Development Standards
-
-We strictly adhere to the following tools for code quality:
-- **Linting & Formatting:** [Ruff](https://github.com/astral-sh/ruff)
-- **Type Checking:** [MyPy](http://mypy-lang.org/) (Strict mode)
-- **Testing:** [Pytest](https://pytest.org/) with coverage reporting
-
-Run the full quality suite:
-```bash
-ruff check .
-mypy src
-pytest
-```
-
-## Quick Start: Forecasting
+**Incremental machine learning in Python.** Every algorithm processes one observation at a time — no batches, no retraining, no accumulated history.
 
 ```python
-from flow_ml.forecasting import HoltWinters
+from incre_ml.forecasting import HoltWinters
 
-# Initialize a seasonal model
-model = HoltWinters(season_length=24, alpha=0.3)
+model = HoltWinters(season_length=24)
 
-# Process a stream
 for x, y in stream:
-    # 1. Predict the next value
-    y_pred = model.predict_one(x)
-
-    # 2. Learn from the actual value
+    prediction = model.predict_one(x)
     model.learn_one(x, y)
 ```
 
-## Industrial Anomaly Detection
+## Why incre-ml?
 
-```python
-from flow_ml.anomaly import AnomalyEnsemble, ZScoreDetector, HalfSpaceTrees
+Traditional ML libraries require batches. When data arrives continuously — sensor telemetry, financial ticks, patient vitals, API logs — you need models that update incrementally and predict instantly. incre-ml provides a complete ecosystem for this: forecasting, anomaly detection, classification, clustering, drift detection, uncertainty quantification, federated learning, and physics-informed constraints.
 
-ensemble = AnomalyEnsemble({
-    "stat": ZScoreDetector(feature_name="temp"),
-    "geom": HalfSpaceTrees(limits={"temp": [0, 100]})
-})
+**Core API contract — every model implements:**
 
-# Get a score between 0.0 and 1.0
-score = ensemble.score_one({"temp": 95.0})
-```
+| Method | Purpose |
+|---|---|
+| `model.learn_one(x, y)` | Update on one observation |
+| `model.predict_one(x)` | Predict from one observation |
+| `model.explain_one(x)` | Feature contributions for one observation |
+| `model.clear()` | Reset internal state |
 
-## Real-time Dashboard
+All models use `x: dict[str, Any]` for features — sparse, heterogeneous, schema-agnostic by design.
 
-Launch the interactive dashboard to see the library in action:
+## Installation
 
 ```bash
+pip install incre-ml
+```
+
+With optional connectors:
+
+```bash
+pip install "incre-ml[kafka]"       # Confluent Kafka
+pip install "incre-ml[mqtt]"        # MQTT / IoT
+pip install "incre-ml[connectors]"  # All connectors
+pip install "incre-ml[dashboard]"   # Streamlit demo app
+```
+
+## Capabilities
+
+### Forecasting
+
+8 forecasters: Naive, Holt-Winters, AR/SNARIMAX, Kalman Filter, RLS, Croston/TSB, Bootstrapped ensembles, and model selection.
+
+```python
+from incre_ml.forecasting import BootstrappedRegressor, HoltWinters
+
+model = BootstrappedRegressor(HoltWinters(season_length=24), n_models=5)
+
+pred, uncertainty = model.predict_with_uncertainty(x)
+model.learn_one(x, y)
+```
+
+### Anomaly Detection
+
+Statistical (Z-score), geometric (Half-Space Trees), and predictive detectors — composable via weighted ensemble voting. Includes CUSUM and EWMA industrial detectors.
+
+```python
+from incre_ml.anomaly import AnomalyEnsemble, ZScoreDetector, PredictiveAnomalyDetector
+from incre_ml.forecasting import HoltWinters
+
+ensemble = AnomalyEnsemble({
+    "stat": ZScoreDetector(feature_name="temperature"),
+    "pred": PredictiveAnomalyDetector(
+        model=HoltWinters(season_length=96),
+        feature_name="temperature",
+    ),
+})
+
+score = ensemble.score_one({"temperature": 95.2})  # 0.0 (normal) to 1.0 (anomalous)
+ensemble.learn_one({"temperature": 95.2})
+```
+
+### Streaming Classification
+
+Hoeffding Tree, Logistic Regression, Naive Bayes, SGD, Adaptive Random Forest, and Windowed KNN — all incremental.
+
+```python
+from incre_ml.classification import HoeffdingTreeClassifier
+
+clf = HoeffdingTreeClassifier(grace_period=10)
+
+proba = clf.predict_proba_one(x)    # class probabilities
+explanation = clf.explain_one(x)     # feature contributions
+clf.learn_one(x, y)
+```
+
+### Pipelines
+
+Chain transformers and predictors into unified streaming workflows.
+
+```python
+from incre_ml.compose import Pipeline
+from incre_ml.preprocessing import StandardScaler, SelectKBest
+
+pipe = Pipeline([StandardScaler(), SelectKBest(k=5), model])
+pipe.learn_one(x, y)
+```
+
+### Drift Detection
+
+ADWIN (exponential histogram, O(log n) memory), statistical detectors, and `DriftAdaptiveWrapper` for automatic model adaptation via reset, decay, or replacement strategies.
+
+### Federated Learning
+
+`FederatedEnsemble` trains local models per site/region and aggregates via averaging or median — without centralizing raw data.
+
+```python
+from incre_ml.federated import FederatedEnsemble
+from incre_ml.linear import LinearRegression
+
+fed = FederatedEnsemble(LinearRegression(), ["site_a", "site_b", "site_c"])
+
+fed.learn_one("site_a", x, y)
+global_pred = fed.predict_global(x)
+fed.sync()  # aggregate local models
+```
+
+### Physics-Informed Constraints
+
+Wrap any regressor with domain constraints to prevent physically implausible predictions.
+
+```python
+from incre_ml.physics.thermal import NewtonCoolingConstraint
+from incre_ml.base.physics import PhysicsInformedWrapper
+
+guard = NewtonCoolingConstraint(k=0.05, ambient_temp=15.0, max_deviation=3.0)
+safe_model = PhysicsInformedWrapper(model, guard)
+```
+
+### Also Included
+
+- **Clustering** — OnlineKMeans, DBSTREAM (density-based stream clustering)
+- **Uncertainty** — Conformal prediction, adaptive conformal intervals (ACI), bootstrapped wrappers
+- **Preprocessing** — Welford's scalers, online feature selection, temporal features, encoders
+- **Evaluation** — Prequential (test-then-train) scoring protocol
+- **Active Learning** — Uncertainty sampling
+- **Explainability** — Per-prediction feature contributions
+- **Metrics** — Online regression and classification metrics
+- **Simulation** — Synthetic data generators for manufacturing, clinical, demand, finance, traffic, and building scenarios
+- **Serving** — Production serving utilities
+- **I/O** — CSV, Kafka, and MQTT connectors
+- **Model Selection** — Bandit-based AutoML for streaming
+
+## Interactive Dashboard
+
+Explore all capabilities through 7 real-world scenarios with live streaming data:
+
+```bash
+pip install "incre-ml[dashboard]"
 streamlit run app.py
 ```
 
-## Project Structure
+**Scenarios:** Manufacturing quality, supply chain demand, sales anomaly monitoring, clinical triage, connected vehicle safety, API security monitoring, smart building energy.
 
-- `src/flow_ml/base`: Core interfaces for all model types.
-- `src/flow_ml/forecasting`: Time series models and ensembles.
-- `src/flow_ml/anomaly`: Detectors and multi-model ensembles.
-- `src/flow_ml/classification`: Incremental classifiers.
-- `src/flow_ml/preprocessing`: Streaming transformers and feature selection.
-- `src/flow_ml/compose`: Pipeline implementation.
-- `src/flow_ml/stats`: Welford's algorithm and online correlation.
+## Design Principles
+
+- **Welford's algorithm everywhere** — all statistics use O(1) memory incremental computation
+- **Lazy state initialization** — internal state created on first `learn_one()`, not `__init__`
+- **Composition over inheritance** — shallow hierarchies (1-2 levels), compose via Pipeline and ensembles
+- **Strict typing** — `mypy --strict` on all library code
+- **Return `self` from `learn_one()`** — enables method chaining
+
+## Development
+
+```bash
+git clone https://github.com/pespila/incre-ml.git
+cd incre-ml
+python -m venv venv && source venv/bin/activate
+pip install -e ".[dev]"
+pre-commit install
+```
+
+```bash
+ruff check . && ruff format .   # lint + format
+mypy src                        # strict type checking
+pytest                          # tests with coverage
+```
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE) for details.

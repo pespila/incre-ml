@@ -1,8 +1,8 @@
 import pytest
 
-from flow_ml.classification.naive_bayes import NaiveBayes
-from flow_ml.compose.bagging import OzaBagging
-from flow_ml.compose.boosting import OzaBoost
+from incre_ml.classification.naive_bayes import NaiveBayes
+from incre_ml.compose.bagging import OzaBagging
+from incre_ml.compose.boosting import OzaBoost
 
 
 def _make_classifiers(n=3):

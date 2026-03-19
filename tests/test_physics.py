@@ -1,7 +1,7 @@
-from flow_ml.base.physics import PhysicsInformedWrapper
-from flow_ml.forecasting import NaiveForecaster
-from flow_ml.physics.constraints import MonotonicConstraint, RateLimitConstraint
-from flow_ml.physics.thermal import NewtonCoolingConstraint
+from incre_ml.base.physics import PhysicsInformedWrapper
+from incre_ml.forecasting import NaiveForecaster
+from incre_ml.physics.constraints import MonotonicConstraint, RateLimitConstraint
+from incre_ml.physics.thermal import NewtonCoolingConstraint
 
 
 def test_wrapper_updates_stateful_constraint_automatically():

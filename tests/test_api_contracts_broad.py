@@ -1,7 +1,8 @@
 import math
 
 import pytest
-from flow_ml.anomaly import (
+
+from incre_ml.anomaly import (
     AlertSuppressionWrapper,
     AnomalyEnsemble,
     CUSUMDetector,
@@ -12,7 +13,7 @@ from flow_ml.anomaly import (
     SeasonalAnomalyDetector,
     ZScoreDetector,
 )
-from flow_ml.classification import (
+from incre_ml.classification import (
     AbstainingClassifier,
     AdaptiveRandomForestClassifier,
     HoeffdingTreeClassifier,
@@ -21,7 +22,7 @@ from flow_ml.classification import (
     PassiveAggressiveClassifier,
     SGDClassifier,
 )
-from flow_ml.forecasting import (
+from incre_ml.forecasting import (
     AR,
     SNARIMAX,
     TSB,
@@ -35,8 +36,8 @@ from flow_ml.forecasting import (
     SeasonalNaiveForecaster,
     WeightedExpertsEnsemble,
 )
-from flow_ml.linear import LinearRegression, PassiveAggressiveRegressor
-from flow_ml.uncertainty import ConformalRegressor, ResidualUncertaintyWrapper
+from incre_ml.linear import LinearRegression, PassiveAggressiveRegressor
+from incre_ml.uncertainty import ConformalRegressor, ResidualUncertaintyWrapper
 
 
 def _assert_finite_float(v: float) -> None:

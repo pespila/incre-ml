@@ -1,5 +1,6 @@
 import pytest
-from flow_ml.forecasting import SNARIMAX, RecursiveLeastSquaresRegressor
+
+from incre_ml.forecasting import SNARIMAX, RecursiveLeastSquaresRegressor
 
 
 def test_snarimax_regular_differencing_inverts_to_original_scale() -> None:

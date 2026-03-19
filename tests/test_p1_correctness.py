@@ -1,7 +1,8 @@
 import pytest
-from flow_ml.anomaly.industrial import ResidualZScoreDetector, SeasonalAnomalyDetector
-from flow_ml.base.regressor import Regressor
-from flow_ml.metrics import CoverageError, CoverageProbability
+
+from incre_ml.anomaly.industrial import ResidualZScoreDetector, SeasonalAnomalyDetector
+from incre_ml.base.regressor import Regressor
+from incre_ml.metrics import CoverageError, CoverageProbability
 
 
 class ConstantRegressor(Regressor):

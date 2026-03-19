@@ -6,11 +6,12 @@ from typing import Any
 
 import numpy as np
 import pytest
-from flow_ml.base.regressor import Regressor
-from flow_ml.control import EpsilonGreedyBandit
-from flow_ml.drift import ADWIN, DriftAwareWrapper, HddmA, PageHinkleyDrift
-from flow_ml.model_selection import BanditModelSelector
-from flow_ml.simulation import FaultInjection, SyntheticStreamGenerator
+
+from incre_ml.base.regressor import Regressor
+from incre_ml.control import EpsilonGreedyBandit
+from incre_ml.drift import ADWIN, DriftAwareWrapper, HddmA, PageHinkleyDrift
+from incre_ml.model_selection import BanditModelSelector
+from incre_ml.simulation import FaultInjection, SyntheticStreamGenerator
 
 
 class ConstantRegressor(Regressor):
@@ -127,7 +128,7 @@ def test_fault_injection_stuck_duration_semantics_are_predictable(
     # 1st call: trigger stuck fault (< stuck_chance), then no spike path is reached.
     # Subsequent non-stuck samples: no stuck, no spike.
     draws = iter([0.0, 1.0, 1.0, 1.0, 1.0, 1.0])
-    monkeypatch.setattr("flow_ml.simulation.faults.random.random", lambda: next(draws))
+    monkeypatch.setattr("incre_ml.simulation.faults.random.random", lambda: next(draws))
 
     faulted = FaultInjection(
         iter([1.0, 2.0, 3.0, 4.0]),

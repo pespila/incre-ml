@@ -10,3 +10,7 @@ build/
 *.egg-info/
 .DS_Store
 notebooks/.ipynb_checkpoints/
+.coverage
+htmlcov/
+*.egg-info/
+src/*.egg-info/

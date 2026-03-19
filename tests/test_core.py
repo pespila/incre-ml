@@ -1,18 +1,19 @@
 import numpy as np
 import pytest
-from flow_ml.anomaly import (
+
+from incre_ml.anomaly import (
     AnomalyEnsemble,
     HalfSpaceTrees,
     PredictiveAnomalyDetector,
     ZScoreDetector,
 )
-from flow_ml.classification import (
+from incre_ml.classification import (
     HoeffdingTreeClassifier,
     LogisticRegression,
     NaiveBayes,
 )
-from flow_ml.compose import Pipeline
-from flow_ml.forecasting import (
+from incre_ml.compose import Pipeline
+from incre_ml.forecasting import (
     AR,
     SNARIMAX,
     HoltWinters,
@@ -20,10 +21,10 @@ from flow_ml.forecasting import (
     NaiveForecaster,
     SeasonalNaiveForecaster,
 )
-from flow_ml.linear import PassiveAggressiveRegressor
-from flow_ml.preprocessing import MinMaxScaler, SelectKBest, StandardScaler
-from flow_ml.stats.running import RunningCorrelation, RunningStatistics
-from flow_ml.tree import HoeffdingTreeRegressor
+from incre_ml.linear import PassiveAggressiveRegressor
+from incre_ml.preprocessing import MinMaxScaler, SelectKBest, StandardScaler
+from incre_ml.stats.running import RunningCorrelation, RunningStatistics
+from incre_ml.tree import HoeffdingTreeRegressor
 
 
 def test_seasonal_naive():

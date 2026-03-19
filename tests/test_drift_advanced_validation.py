@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 from typing import Any
 
-from flow_ml.base.regressor import Regressor
-from flow_ml.drift import EDDM, DriftAwareWrapper
+from incre_ml.base.regressor import Regressor
+from incre_ml.drift import EDDM, DriftAwareWrapper
 
 
 def error_pattern_stream(

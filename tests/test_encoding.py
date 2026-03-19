@@ -1,4 +1,4 @@
-from flow_ml.preprocessing.encoding import OneHotEncoder, TargetEncoder
+from incre_ml.preprocessing.encoding import OneHotEncoder, TargetEncoder
 
 
 class TestOneHotEncoder:

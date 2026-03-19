@@ -58,7 +58,7 @@ except Exception:
 
 
 # ============================================================
-# Local dev bootstrap + flow-ml import diagnostics
+# Local dev bootstrap + incre-ml import diagnostics
 # ============================================================
 def _bootstrap_local_src() -> bool:
     """Add ./src to sys.path when running the demo from the repo root."""
@@ -74,15 +74,15 @@ def _bootstrap_local_src() -> bool:
 
 
 _LOCAL_SRC_BOOTSTRAPPED = _bootstrap_local_src()
-FLOWML_IMPORT_ERRORS: dict[str, str] = {}
+INCREML_IMPORT_ERRORS: dict[str, str] = {}
 
 
 def _record_import_error(key: str, exc: Exception) -> None:
-    FLOWML_IMPORT_ERRORS[key] = f"{type(exc).__name__}: {exc}"
+    INCREML_IMPORT_ERRORS[key] = f"{type(exc).__name__}: {exc}"
 
 
 try:
-    from flow_ml.anomaly import (
+    from incre_ml.anomaly import (
         AnomalyEnsemble,
         PredictiveAnomalyDetector,
         ZScoreDetector,
@@ -92,55 +92,55 @@ except Exception as exc:
     AnomalyEnsemble = PredictiveAnomalyDetector = ZScoreDetector = None
 
 try:
-    from flow_ml.base.physics import PhysicsInformedWrapper
+    from incre_ml.base.physics import PhysicsInformedWrapper
 except Exception as exc:
     _record_import_error("base.physics", exc)
     PhysicsInformedWrapper = None
 
 try:
-    from flow_ml.classification import HoeffdingTreeClassifier
+    from incre_ml.classification import HoeffdingTreeClassifier
 except Exception as exc:
     _record_import_error("classification", exc)
     HoeffdingTreeClassifier = None
 
 try:
-    from flow_ml.compose import Pipeline
+    from incre_ml.compose import Pipeline
 except Exception as exc:
     _record_import_error("compose", exc)
     Pipeline = None
 
 try:
-    from flow_ml.federated.ensemble import FederatedEnsemble
+    from incre_ml.federated.ensemble import FederatedEnsemble
 except Exception as exc:
     _record_import_error("federated", exc)
     FederatedEnsemble = None
 
 try:
-    from flow_ml.forecasting import BootstrappedRegressor, HoltWinters
+    from incre_ml.forecasting import BootstrappedRegressor, HoltWinters
 except Exception as exc:
     _record_import_error("forecasting", exc)
     BootstrappedRegressor = HoltWinters = None
 
 try:
-    from flow_ml.linear import LinearRegression
+    from incre_ml.linear import LinearRegression
 except Exception as exc:
     _record_import_error("linear", exc)
     LinearRegression = None
 
 try:
-    from flow_ml.physics.thermal import NewtonCoolingConstraint
+    from incre_ml.physics.thermal import NewtonCoolingConstraint
 except Exception as exc:
     _record_import_error("physics.thermal", exc)
     NewtonCoolingConstraint = None
 
 try:
-    from flow_ml.preprocessing import SelectKBest, StandardScaler
+    from incre_ml.preprocessing import SelectKBest, StandardScaler
 except Exception as exc:
     _record_import_error("preprocessing", exc)
     SelectKBest = StandardScaler = None
 
 try:
-    from flow_ml.stats.running import RunningStatistics
+    from incre_ml.stats.running import RunningStatistics
 except Exception as exc:
     _record_import_error("stats", exc)
     RunningStatistics = None  # type: ignore[assignment,misc]
@@ -160,7 +160,7 @@ IMPORT_HEALTH = {
     "federated": FederatedEnsemble is not None and LinearRegression is not None,
     "preprocessing": StandardScaler is not None and SelectKBest is not None,
 }
-FLOWML_IMPORTS_AVAILABLE = any(IMPORT_HEALTH.values())
+INCREML_IMPORTS_AVAILABLE = any(IMPORT_HEALTH.values())
 
 REPLAY_ROWS = 1200
 
@@ -546,7 +546,7 @@ def gen_energy(n: int) -> pd.DataFrame:
 
 
 # ============================================================
-# Model builders (flow-ml + fallbacks)
+# Model builders (incre-ml + fallbacks)
 # ============================================================
 def build_forecaster(
     use_physics: bool, season_len: int = 24, thermal: bool = False
@@ -1557,7 +1557,7 @@ def process_steps(sc: Scenario, n_steps: int, opts: dict[str, Any]) -> None:
 # UI: Sidebar
 # ============================================================
 def sidebar(scs: dict[str, Scenario]) -> tuple[str, dict[str, Any]]:
-    st.sidebar.title("flow-ml Studio")
+    st.sidebar.title("incre-ml Studio")
     keys = list(scs.keys())
     labels = [f"{scs[k].icon} {scs[k].title}" for k in keys]
     label = st.sidebar.selectbox("Scenario", labels)
@@ -1879,7 +1879,7 @@ def auto_tick(sc: Scenario, opts: dict[str, Any]) -> None:
 # Main app
 # ============================================================
 def main() -> None:
-    st.set_page_config(page_title="flow-ml Studio", layout="wide")
+    st.set_page_config(page_title="incre-ml Studio", layout="wide")
     scs = scenarios()
     selected, opts = sidebar(scs)
     sc = scs[selected]

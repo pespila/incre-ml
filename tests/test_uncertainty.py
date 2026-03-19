@@ -1,5 +1,6 @@
 import numpy as np
-from flow_ml.forecasting import BootstrappedRegressor, NaiveForecaster
+
+from incre_ml.forecasting import BootstrappedRegressor, NaiveForecaster
 
 
 def test_bootstrapped_regressor_uncertainty():

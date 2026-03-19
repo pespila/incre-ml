@@ -1,5 +1,5 @@
-from flow_ml.drift.adaptive import DriftAdaptiveWrapper
-from flow_ml.linear.regression import LinearRegression
+from incre_ml.drift.adaptive import DriftAdaptiveWrapper
+from incre_ml.linear.regression import LinearRegression
 
 
 class TestDriftAdaptiveWrapper:

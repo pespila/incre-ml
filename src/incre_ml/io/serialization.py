@@ -4,10 +4,10 @@ from typing import Any
 
 
 def to_dict(model: Any) -> dict[str, Any]:
-    """Serialize a flow-ml model to a versioned dictionary.
+    """Serialize a incre-ml model to a versioned dictionary.
 
     Args:
-        model: Any flow-ml model, transformer, or pipeline.
+        model: Any incre-ml model, transformer, or pipeline.
 
     Returns:
         Dictionary containing serialized state and metadata.
@@ -16,7 +16,7 @@ def to_dict(model: Any) -> dict[str, Any]:
     state_b64 = base64.b64encode(state_bytes).decode("utf-8")
 
     return {
-        "library": "flow-ml",
+        "library": "incre-ml",
         "version": "0.1.0",
         "class": model.__class__.__name__,
         "state": state_b64,
@@ -24,7 +24,7 @@ def to_dict(model: Any) -> dict[str, Any]:
 
 
 def from_dict(data: dict[str, Any]) -> Any:
-    """Reconstruct a flow-ml model from a serialized dictionary.
+    """Reconstruct a incre-ml model from a serialized dictionary.
 
     Args:
         data: Serialized dictionary from to_dict().
@@ -34,8 +34,8 @@ def from_dict(data: dict[str, Any]) -> Any:
     """
     if not isinstance(data, dict):
         raise TypeError("data must be a dictionary")
-    if data.get("library") != "flow-ml":
-        raise ValueError("Invalid serialization format: Not a flow-ml object.")
+    if data.get("library") != "incre-ml":
+        raise ValueError("Invalid serialization format: Not a incre-ml object.")
     if "state" not in data:
         raise ValueError("Invalid serialization format: missing 'state'")
 

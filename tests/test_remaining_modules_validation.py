@@ -2,13 +2,14 @@ import math
 import random
 
 import pytest
-from flow_ml.control import EpsilonGreedyBandit, ThresholdPolicy
-from flow_ml.drift import ADWIN
-from flow_ml.drift.monitors.residuals import ResidualDriftMonitor
-from flow_ml.forecasting import NaiveForecaster
-from flow_ml.io import from_dict, to_dict
-from flow_ml.model_selection import BanditModelSelector
-from flow_ml.simulation import FaultInjection, SyntheticStreamGenerator
+
+from incre_ml.control import EpsilonGreedyBandit, ThresholdPolicy
+from incre_ml.drift import ADWIN
+from incre_ml.drift.monitors.residuals import ResidualDriftMonitor
+from incre_ml.forecasting import NaiveForecaster
+from incre_ml.io import from_dict, to_dict
+from incre_ml.model_selection import BanditModelSelector
+from incre_ml.simulation import FaultInjection, SyntheticStreamGenerator
 
 
 def test_threshold_policy_and_bandit_validation() -> None:
@@ -88,9 +89,9 @@ def test_serialization_roundtrip_and_invalid_payloads() -> None:
     with pytest.raises(ValueError):
         from_dict({"library": "other", "state": ""})
     with pytest.raises(ValueError):
-        from_dict({"library": "flow-ml"})
+        from_dict({"library": "incre-ml"})
     with pytest.raises(ValueError):
-        from_dict({"library": "flow-ml", "state": "not base64!!!"})
+        from_dict({"library": "incre-ml", "state": "not base64!!!"})
 
 
 def test_bandit_model_selector_contract_and_reference_behavior() -> None:

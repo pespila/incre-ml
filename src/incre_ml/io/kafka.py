@@ -8,7 +8,7 @@ from typing import Any
 def kafka_stream(
     topic: str,
     bootstrap_servers: str = "localhost:9092",
-    group_id: str = "flow-ml",
+    group_id: str = "incre-ml",
     target_key: str = "target",
     **consumer_kwargs: Any,
 ) -> Iterator[tuple[dict[str, Any], Any]]:

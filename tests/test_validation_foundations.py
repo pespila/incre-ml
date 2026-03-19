@@ -2,14 +2,15 @@ import math
 
 import numpy as np
 import pytest
-from flow_ml.anomaly import ZScoreDetector
-from flow_ml.classification import LogisticRegression
-from flow_ml.drift import ADWIN, EDDM, HddmA, PageHinkleyDrift
-from flow_ml.federated.aggregation import FederatedAveraging
-from flow_ml.federated.ensemble import FederatedEnsemble
-from flow_ml.forecasting import NaiveForecaster
-from flow_ml.linear import LinearRegression
-from flow_ml.uncertainty import ConformalRegressor, ResidualUncertaintyWrapper
+
+from incre_ml.anomaly import ZScoreDetector
+from incre_ml.classification import LogisticRegression
+from incre_ml.drift import ADWIN, EDDM, HddmA, PageHinkleyDrift
+from incre_ml.federated.aggregation import FederatedAveraging
+from incre_ml.federated.ensemble import FederatedEnsemble
+from incre_ml.forecasting import NaiveForecaster
+from incre_ml.linear import LinearRegression
+from incre_ml.uncertainty import ConformalRegressor, ResidualUncertaintyWrapper
 
 
 def test_uncertainty_wrappers_parameter_validation_and_contracts() -> None:

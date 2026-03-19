@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from flow_ml.drift import ADWIN, HddmA, PageHinkleyDrift
+from incre_ml.drift import ADWIN, HddmA, PageHinkleyDrift
 
 
 @dataclass
