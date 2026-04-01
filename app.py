@@ -145,6 +145,18 @@ except Exception as exc:
     _record_import_error("stats", exc)
     RunningStatistics = None  # type: ignore[assignment,misc]
 
+try:
+    from incre_ml.anomaly.industrial import CUSUMDetector
+except Exception as exc:
+    _record_import_error("cusum", exc)
+    CUSUMDetector = None
+
+try:
+    from incre_ml.control.policies import EpsilonGreedyBandit
+except Exception as exc:
+    _record_import_error("control", exc)
+    EpsilonGreedyBandit = None
+
 
 IMPORT_HEALTH = {
     "forecasting": HoltWinters is not None and BootstrappedRegressor is not None,
@@ -545,6 +557,18 @@ def gen_energy(n: int) -> pd.DataFrame:
     )
 
 
+def gen_workforce_ops(n: int) -> pd.DataFrame:
+    from incre_ml.simulation.generators.plant_workforce import PlantWorkforceGenerator
+
+    gen = PlantWorkforceGenerator(total_steps=n, seed=42)
+    ts = pd.date_range("2024-01-01", periods=n, freq="15min")
+    rows = []
+    for obs in gen:
+        obs["timestamp"] = ts[obs["step"]]
+        rows.append(obs)
+    return pd.DataFrame(rows)
+
+
 # ============================================================
 # Model builders (incre-ml + fallbacks)
 # ============================================================
@@ -668,6 +692,56 @@ def build_energy_models(use_physics: bool) -> dict[str, Any]:
         except Exception:
             anom = None
     return {"forecast": build_forecaster(use_physics, 24 * 6, True), "anomaly": anom, "feat_stats": {}}
+
+
+def build_workforce_models(_: bool) -> dict[str, Any]:
+    lines = ("A", "B", "C", "D")
+    models: dict[str, Any] = {"feat_stats": {}}
+
+    # Per-line health anomaly detectors
+    for line in lines:
+        det = None
+        if AnomalyEnsemble and CUSUMDetector and ZScoreDetector:
+            try:
+                det = AnomalyEnsemble(
+                    {
+                        "cusum": CUSUMDetector(threshold=5.0, drift=0.5),
+                        "z": ZScoreDetector(feature_name=f"{line}_health"),
+                    }
+                )
+            except Exception:
+                det = None
+        models[f"anomaly_{line}"] = det
+
+    # Per-line health forecasters
+    for line in lines:
+        fc = None
+        if HoltWinters and BootstrappedRegressor:
+            try:
+                fc = BootstrappedRegressor(
+                    HoltWinters(season_length=96), n_models=5
+                )
+            except Exception:
+                fc = None
+        models[f"health_fc_{line}"] = fc
+
+    # Allocation bandit
+    bandit = None
+    if EpsilonGreedyBandit:
+        try:
+            bandit = EpsilonGreedyBandit(
+                actions=["balanced", "focus_healthy", "max_throughput", "quality_first"],
+                epsilon=0.15,
+            )
+        except Exception:
+            bandit = None
+    models["bandit"] = bandit
+
+    # Running cost stats
+    if RunningStatistics:
+        models["cost_stats"] = RunningStatistics()
+
+    return models
 
 
 # ============================================================
@@ -1279,6 +1353,230 @@ def step_energy(
     return {"record": rec, "explain": expl, "warnings": warnings}
 
 
+_LINES = ("A", "B", "C", "D")
+_BASE_CREW = 12
+_OVERTIME_RATE = 45.0  # $/hr
+_IDLE_RATE = 30.0  # $/hr
+_REVENUE_PER_UNIT = 12.0  # $/unit
+
+
+def _allocate_workers(
+    healths: dict[str, float],
+    qualities: dict[str, float],
+    throughputs: dict[str, float],
+    statuses: dict[str, int],
+    strategy: str,
+    total_workers: int,
+    rush_line: str | None,
+) -> dict[str, int]:
+    """Distribute workers across lines based on strategy."""
+    running = [l for l in _LINES if statuses[l] < 2]
+    if not running:
+        return {l: 0 for l in _LINES}
+
+    alloc: dict[str, float] = {}
+    if strategy == "focus_healthy":
+        total_h = sum(healths[l] for l in running) or 1.0
+        for l in running:
+            alloc[l] = (healths[l] / total_h) * total_workers
+    elif strategy == "max_throughput":
+        total_t = sum(throughputs[l] for l in running) or 1.0
+        for l in running:
+            alloc[l] = (throughputs[l] / total_t) * total_workers
+    elif strategy == "quality_first":
+        # Inverse quality: lower quality lines get more workers
+        inv = {l: max(0.01, 1.0 - qualities[l]) for l in running}
+        total_inv = sum(inv.values())
+        for l in running:
+            alloc[l] = (inv[l] / total_inv) * total_workers
+    else:  # balanced
+        per_line = total_workers / len(running)
+        for l in running:
+            alloc[l] = per_line
+
+    # Rush order override: boost rush line by 25%
+    if rush_line and rush_line in running:
+        boost = total_workers * 0.05
+        alloc[rush_line] = alloc.get(rush_line, 0.0) + boost
+        # Subtract from others proportionally
+        others = [l for l in running if l != rush_line]
+        if others:
+            per_other = boost / len(others)
+            for l in others:
+                alloc[l] = max(1.0, alloc.get(l, 0.0) - per_other)
+
+    # Downed lines get 0
+    result: dict[str, int] = {}
+    for l in _LINES:
+        if statuses[l] >= 2:
+            result[l] = 0
+        else:
+            result[l] = max(1, int(round(alloc.get(l, 0.0))))
+    return result
+
+
+def step_workforce_ops(
+    df: pd.DataFrame, idx: int, models: dict[str, Any], opts: dict[str, Any]
+) -> dict[str, Any]:
+    r = df.iloc[idx]
+    ts = pd.to_datetime(r["timestamp"])
+    warnings: list[str] = []
+
+    # --- Phase 1: Sense ---
+    healths: dict[str, float] = {}
+    qualities: dict[str, float] = {}
+    base_throughputs: dict[str, float] = {}
+    statuses: dict[str, int] = {}
+    anomaly_scores: dict[str, float] = {}
+    health_preds: dict[str, float] = {}
+
+    for line in _LINES:
+        h = float(r[f"{line}_health"])
+        q = float(r[f"{line}_quality"])
+        tp = float(r[f"{line}_throughput"])
+        st_val = int(r[f"{line}_status"])
+        healths[line] = h
+        qualities[line] = q
+        base_throughputs[line] = tp
+        statuses[line] = st_val
+
+        # Anomaly detection on health
+        det = models.get(f"anomaly_{line}")
+        if det is not None:
+            try:
+                x_h = {f"{line}_health": h}
+                anomaly_scores[line] = float(det.score_one(x_h))
+                det.learn_one(x_h)
+            except Exception:
+                anomaly_scores[line] = 0.0
+        else:
+            anomaly_scores[line] = 0.0
+
+        # Health forecast
+        fc = models.get(f"health_fc_{line}")
+        if fc is not None:
+            try:
+                x_fc = {f"{line}_health": h, "step": int(r["step"])}
+                if hasattr(fc, "predict_with_uncertainty"):
+                    pred_h, _ = fc.predict_with_uncertainty(x_fc)
+                else:
+                    pred_h = fc.predict_one(x_fc) or h
+                health_preds[line] = float(pred_h) if pred_h is not None else h
+                fc.learn_one(x_fc, h)
+            except Exception:
+                health_preds[line] = h
+        else:
+            health_preds[line] = h
+
+    # --- Phase 2: Decide ---
+    rush_order = bool(r.get("rush_order", False))
+    rush_line = str(r["rush_order_line"]) if rush_order and pd.notna(r.get("rush_order_line")) else None
+    total_workers = int(r.get("total_workers", 48))
+
+    bandit = models.get("bandit")
+    if bandit is not None:
+        try:
+            strategy = bandit.select_action()
+        except Exception:
+            strategy = "balanced"
+    else:
+        strategy = "balanced"
+
+    crew_alloc = _allocate_workers(
+        healths, qualities, base_throughputs, statuses, strategy, total_workers, rush_line
+    )
+
+    # --- Phase 3: Evaluate & Learn ---
+    total_throughput = 0.0
+    overtime_cost = 0.0
+    idle_cost = 0.0
+    throughput_loss = 0.0
+
+    for line in _LINES:
+        crew = crew_alloc[line]
+        if statuses[line] >= 2:
+            # Downed line: no throughput, idle cost for baseline crew
+            idle_cost += _BASE_CREW * _IDLE_RATE * 0.25  # 15-min tick
+            throughput_loss += base_throughputs[line] * _REVENUE_PER_UNIT * 0.25
+        else:
+            # Effective throughput with crew adjustment
+            actual = base_throughputs[line]
+            total_throughput += actual
+            # Overtime: workers above baseline
+            extra = max(0, crew - _BASE_CREW)
+            overtime_cost += extra * _OVERTIME_RATE * 0.25
+
+    total_cost = overtime_cost + idle_cost + throughput_loss
+
+    # Bandit reward: throughput efficiency vs cost
+    if bandit is not None:
+        reward = total_throughput / (1.0 + total_cost / 1000.0)
+        try:
+            bandit.update(strategy, reward)
+        except Exception:
+            pass
+
+    # Track cost stats
+    cost_stats = models.get("cost_stats")
+    if cost_stats is not None:
+        try:
+            cost_stats.update(total_cost)
+        except Exception:
+            pass
+
+    # --- Phase 4: Output ---
+    active_lines = sum(1 for l in _LINES if statuses[l] < 2)
+
+    rec: dict[str, Any] = {
+        "ts": ts,
+        "active_lines": active_lines,
+        "total_throughput": round(total_throughput, 1),
+        "strategy": strategy,
+        "overtime_cost": round(overtime_cost, 2),
+        "idle_cost": round(idle_cost, 2),
+        "throughput_loss": round(throughput_loss, 2),
+        "total_cost": round(total_cost, 2),
+        "rush_order": rush_order,
+    }
+
+    for line in _LINES:
+        rec[f"{line}_health"] = round(healths[line], 4)
+        rec[f"{line}_health_pred"] = round(health_preds[line], 4)
+        rec[f"{line}_quality"] = round(qualities[line], 4)
+        rec[f"{line}_throughput"] = round(base_throughputs[line], 1)
+        rec[f"{line}_crew"] = crew_alloc[line]
+        rec[f"{line}_status"] = statuses[line]
+        rec[f"{line}_anomaly"] = round(anomaly_scores.get(line, 0.0), 4)
+
+    # Event generation
+    events = []
+    for line in _LINES:
+        if statuses[line] >= 2:
+            freed = _BASE_CREW
+            events.append(f"Line {line} DOWN \u2014 {freed} workers redistributed via '{strategy}'")
+        elif statuses[line] == 1:
+            events.append(f"Line {line} degraded (health={healths[line]:.0%})")
+        if anomaly_scores.get(line, 0.0) > 0.7:
+            events.append(f"Health anomaly on Line {line}")
+    if rush_order and rush_line:
+        events.append(f"Rush order active on Line {rush_line}")
+
+    if events:
+        rec["event"] = "; ".join(events[:3])
+
+    # Explainability: bandit arm performance + per-line anomaly breakdown
+    expl: dict[str, Any] = {}
+    if bandit is not None:
+        expl["bandit_values"] = {
+            a: round(v, 3) for a, v in getattr(bandit, "values", {}).items()
+        }
+        expl["bandit_counts"] = dict(getattr(bandit, "counts", {}))
+    line_scores = {f"Line {l}": round(anomaly_scores.get(l, 0.0), 3) for l in _LINES}
+    expl["detector_scores"] = line_scores
+
+    return {"record": rec, "explain": expl, "warnings": warnings}
+
+
 # ============================================================
 # Scenario registry
 # ============================================================
@@ -1423,6 +1721,31 @@ def scenarios() -> dict[str, Scenario]:
             ),
             model_builder=build_energy_models,
             step_fn=step_energy,
+        ),
+        "workforce_ops": Scenario(
+            key="workforce_ops",
+            title="Plant Workforce Orchestration",
+            icon="\U0001f477",
+            domain="Manufacturing / Automotive",
+            task_type="hybrid",
+            dataset_label="Multi-line plant telemetry with crew allocation (15-min)",
+            input_columns=[
+                "A_health",
+                "B_health",
+                "C_health",
+                "D_health",
+                "A_throughput",
+                "B_throughput",
+                "C_throughput",
+                "D_throughput",
+            ],
+            target_column=None,
+            time_column="timestamp",
+            loader=lambda n: local_or_fallback(
+                "data/plant_workforce.csv", gen_workforce_ops, n
+            ),
+            model_builder=build_workforce_models,
+            step_fn=step_workforce_ops,
         ),
     }
 
@@ -1657,6 +1980,12 @@ INDICATOR_CONFIG: dict[str, list[tuple[str, str, float | None, float | None]]] =
         ("violation", "Physics", 0.5, 1.0),
         ("sigma", "Uncertainty", None, None),
     ],
+    "workforce_ops": [
+        ("A_anomaly", "Line A", 0.3, 0.7),
+        ("B_anomaly", "Line B", 0.3, 0.7),
+        ("C_anomaly", "Line C", 0.3, 0.7),
+        ("D_anomaly", "Line D", 0.3, 0.7),
+    ],
 }
 
 
@@ -1707,6 +2036,16 @@ def render_status_panel(sc: Scenario) -> None:
             display = with_unit(value, "units/day") if pd.notna(value) else "\u2014"
             st.metric(label, display)
 
+    # Workforce ops: show active lines, strategy, cost
+    if sc.key == "workforce_ops":
+        active = latest.get("active_lines", 4)
+        st.metric("Active Lines", f"{int(active)} / 4")
+        strategy = latest.get("strategy", "balanced")
+        st.metric("Strategy", str(strategy))
+        total_cost = latest.get("total_cost", 0.0)
+        cost_val = clip_display(total_cost, lo=0.0, hi=100000.0)
+        st.metric("Tick Cost", f"${cost_val:,.0f}" if pd.notna(cost_val) else "\u2014")
+
 
 def render_actions(sc: Scenario) -> None:
     base = f"rt__{sc.key}"
@@ -1717,6 +2056,30 @@ def render_actions(sc: Scenario) -> None:
         return
 
     latest = hist.iloc[-1]
+
+    # Workforce ops: scenario-specific actions
+    if sc.key == "workforce_ops":
+        acts = []
+        strategy = latest.get("strategy", "balanced")
+        for line in ("A", "B", "C", "D"):
+            st_val = int(latest.get(f"{line}_status", 0))
+            anom = float(latest.get(f"{line}_anomaly", 0.0) or 0.0)
+            health = float(latest.get(f"{line}_health", 1.0) or 1.0)
+            if st_val >= 2:
+                acts.append(f"Line {line} DOWN \u2014 redistribute crew via '{strategy}'")
+            elif st_val == 1:
+                acts.append(f"Line {line} degraded (health {health:.0%}) \u2014 prepare standby crew")
+            elif anom > 0.7:
+                acts.append(f"Health anomaly on Line {line} \u2014 investigate")
+        if latest.get("rush_order", False):
+            rush_l = latest.get("rush_order_line", "?")
+            acts.append(f"Rush order on Line {rush_l} \u2014 priority shift active")
+        if not acts:
+            acts.append(f"All lines healthy \u2014 strategy: {strategy}")
+        for a in acts:
+            st.markdown(f"- {a}")
+        return
+
     anomaly = (
         float(latest.get("anomaly_score", 0.0) or 0.0)
         if pd.notna(latest.get("anomaly_score", np.nan))
@@ -1752,6 +2115,16 @@ def render_explainability(sc: Scenario) -> None:
         if not expl:
             st.caption("Explanations appear after enough learning steps.")
             return
+        # Workforce ops: show bandit learning + line anomaly scores
+        if "bandit_values" in expl:
+            bv = expl["bandit_values"]
+            bc = expl.get("bandit_counts", {})
+            if bv:
+                st.caption("Strategy performance (bandit avg reward)")
+                bv_df = pd.DataFrame(
+                    [{"strategy": k, "avg_reward": v, "times_used": bc.get(k, 0)} for k, v in bv.items()]
+                ).sort_values("avg_reward", ascending=False)
+                st.dataframe(bv_df, use_container_width=True, hide_index=True)
         if "feat_z" in expl or "detector_scores" in expl:
             det = expl.get("detector_scores", {})
             fz = expl.get("feat_z", {})
@@ -1782,6 +2155,8 @@ def determine_chart_cols(sc: Scenario, h: pd.DataFrame) -> list[str]:
         candidates = ["y", "local_pred", "global_pred"]
     elif sc.key == "clinical":
         candidates = ["confidence", "anomaly_score"]
+    elif sc.key == "workforce_ops":
+        candidates = ["A_health", "B_health", "C_health", "D_health"]
     else:
         candidates = ["y", "pred", "upper", "lower"]
     return [c for c in candidates if c in h.columns]
