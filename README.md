@@ -143,21 +143,36 @@ safe_model = PhysicsInformedWrapper(model, guard)
 - **Active Learning** — Uncertainty sampling
 - **Explainability** — Per-prediction feature contributions
 - **Metrics** — Online regression and classification metrics
-- **Simulation** — Synthetic data generators for manufacturing, clinical, demand, finance, traffic, and building scenarios
+- **Simulation** — Synthetic data generators for manufacturing, clinical, demand, finance, traffic, building, and plant workforce scenarios
 - **Serving** — Production serving utilities
 - **I/O** — CSV, Kafka, and MQTT connectors
 - **Model Selection** — Bandit-based AutoML for streaming
 
 ## Interactive Dashboard
 
-Explore all capabilities through 7 real-world scenarios with live streaming data:
+Explore all capabilities through 8 real-world scenarios with live streaming data:
 
 ```bash
 pip install "incre-ml[dashboard]"
 streamlit run app.py
 ```
 
-**Scenarios:** Manufacturing quality, supply chain demand, sales anomaly monitoring, clinical triage, connected vehicle safety, API security monitoring, smart building energy.
+**Scenarios:** Manufacturing quality, supply chain demand, sales anomaly monitoring, clinical triage, connected vehicle safety, API security monitoring, smart building energy, and plant workforce orchestration.
+
+### Plant Workforce Orchestration
+
+The workforce scenario demonstrates closed-loop control for a multi-line manufacturing plant. When a production line degrades or goes down, the system detects the failure via online anomaly detection (CUSUM + Z-Score), selects a labor reallocation strategy using an epsilon-greedy bandit that learns from throughput-vs-cost rewards, and redistributes workers across remaining lines — all incrementally, one 15-minute tick at a time. Rush orders, quality crises, and sudden equipment failures trigger real-time priority shifts with cost impact tracking.
+
+```python
+from incre_ml.simulation.generators import PlantWorkforceGenerator
+
+gen = PlantWorkforceGenerator(total_steps=1200, total_workers=48)
+
+for obs in gen:
+    # obs contains per-line health, throughput, quality, crew, status
+    # plus plant-level shift, rush orders, and worker pool
+    print(obs["A_health"], obs["B_status"], obs["rush_order"])
+```
 
 ## Design Principles
 
