@@ -16,6 +16,7 @@ from .clinical import ClinicalStreamGenerator
 from .demand import RegionalDemandStreamGenerator
 from .finance import RevenueAnomalyStreamGenerator
 from .manufacturing import ManufacturingStreamGenerator
+from .plant_workforce import PlantWorkforceGenerator
 from .traffic import VehicleTelemetryGenerator
 from .workforce import CybersecurityStreamGenerator
 
@@ -25,6 +26,7 @@ WorkforceAbsenteeismStreamGenerator = CybersecurityStreamGenerator
 
 __all__ = [
     "ManufacturingStreamGenerator",
+    "PlantWorkforceGenerator",
     "ClinicalStreamGenerator",
     "RegionalDemandStreamGenerator",
     "VehicleTelemetryGenerator",
